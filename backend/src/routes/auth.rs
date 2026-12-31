@@ -12,7 +12,7 @@ mod get {
         GetState,
         response::{ApiResponse, ApiResponseResult},
     };
-    use tower_cookies::{Cookie, Cookies, cookie::SameSite};
+    use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 
     use super::super::{CALLBACK_PATH, STATE_COOKIE, redirect_uri, state_cache_key};
     use crate::{google, settings::GDriveSettingsData};
@@ -24,7 +24,7 @@ mod get {
     ))]
     pub async fn route(
         state: GetState,
-        cookies: Cookies,
+        cookies: CookieJar,
         axum::extract::Query(params): axum::extract::Query<
             std::collections::HashMap<String, String>,
         >,
@@ -50,13 +50,6 @@ mod get {
         // Consume the cookie so it cannot be replayed, then compare it against the
         // `state` Google echoed back. Either mismatch means this callback is forged.
         let cookie_state = cookies.get(STATE_COOKIE).map(|c| c.value().to_owned());
-        cookies.remove(
-            Cookie::build((STATE_COOKIE, ""))
-                .path(CALLBACK_PATH)
-                .same_site(SameSite::Lax)
-                .http_only(true)
-                .build(),
-        );
 
         if cookie_state.as_deref() != Some(returned_state.as_str()) || cached_user.is_none() {
             return redirect(&app_url, "/account/google-drive?error=csrf");
@@ -247,6 +240,14 @@ mod get {
 
     fn redirect(app_url: &str, path: &str) -> ApiResponseResult {
         ApiResponse::new(axum::body::Body::empty())
+            .with_cookie(
+                Cookie::build((STATE_COOKIE, ""))
+                    .path(CALLBACK_PATH)
+                    .same_site(SameSite::Lax)
+                    .http_only(true)
+                    .max_age(time::Duration::ZERO)
+                    .build(),
+            )
             .with_header("Location", format!("{app_url}{path}"))
             .with_status(StatusCode::SEE_OTHER)
             .ok()

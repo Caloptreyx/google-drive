@@ -184,7 +184,7 @@ mod connect {
         models::user::{GetPermissionManager, GetUser},
         response::{ApiResponse, ApiResponseResult},
     };
-    use tower_cookies::{Cookie, Cookies, cookie::SameSite};
+    use axum_extra::extract::cookie::{Cookie, SameSite};
 
     use crate::{
         google,
@@ -201,7 +201,6 @@ mod connect {
         state: GetState,
         permissions: GetPermissionManager,
         user: GetUser,
-        cookies: Cookies,
     ) -> ApiResponseResult {
         permissions.has_user_permission("gdrive.connect")?;
         // A link made while impersonating would outlive the impersonation: every later
@@ -243,19 +242,19 @@ mod connect {
             .set(&state_cache_key(&csrf_state), 10 * 60, &user.uuid)
             .await?;
 
-        cookies.add(
-            Cookie::build((STATE_COOKIE, csrf_state.clone()))
-                .http_only(true)
-                .same_site(SameSite::Lax)
-                .secure(secure)
-                .path(CALLBACK_PATH)
-                .max_age(tower_cookies::cookie::time::Duration::minutes(10))
-                .build(),
-        );
+        let cookie = Cookie::build((STATE_COOKIE, csrf_state.clone()))
+            .http_only(true)
+            .same_site(SameSite::Lax)
+            .secure(secure)
+            .path(CALLBACK_PATH)
+            .max_age(time::Duration::minutes(10))
+            .build();
 
         let url = google::authorize_url(&client_id, &callback, &csrf_state, Some(&user.email));
 
-        ApiResponse::new_serialized(Response { url }).ok()
+        ApiResponse::new_serialized(Response { url })
+            .with_cookie(cookie)
+            .ok()
     }
 
     #[derive(serde::Serialize, utoipa::ToSchema)]

@@ -1,4 +1,4 @@
 package_name = "dev.caloptreyx.gdrive"
 name = "Google Drive Backups"
 # 1.2.10: the panel release CI builds and tests this extension against.
-panel_version = ">=1.2.10"
+panel_version = ">=1.3.0"
