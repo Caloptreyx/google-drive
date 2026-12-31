@@ -16,8 +16,8 @@ import { Group, SimpleGrid, Stack } from '@mantine/core';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { httpErrorToHuman } from '@/api/axios.ts';
-import getServers from '@/api/server/getServers.ts';
 import getDatabaseInstances from '@/api/server/databases/instances/getDatabaseInstances.ts';
+import getServers from '@/api/server/getServers.ts';
 import Button from '@/elements/buttons/Button.tsx';
 import AccountContentContainer from '@/elements/containers/AccountContentContainer.tsx';
 import Badge from '@/elements/data-display/Badge.tsx';
@@ -643,9 +643,7 @@ export default function GoogleDriveAccountPage() {
                 value={restoreTarget}
                 onChange={(event) => setRestoreTarget(event.target.value)}
               >
-                {restoreTargets.length === 0 && (
-                  <option value={restoreTarget}>{restoreTarget}</option>
-                )}
+                {restoreTargets.length === 0 && <option value={restoreTarget}>{restoreTarget}</option>}
                 {restoreTargets.map((server) => (
                   <option key={server.uuid} value={server.uuid}>
                     {server.name}
@@ -657,7 +655,9 @@ export default function GoogleDriveAccountPage() {
 
             {restoreDatabases.length > 0 && (
               <div>
-                <label className='text-xs text-(--mantine-color-dimmed)'>{tExt(`${K}.restore.modal.database`, {})}</label>
+                <label className='text-xs text-(--mantine-color-dimmed)'>
+                  {tExt(`${K}.restore.modal.database`, {})}
+                </label>
                 <select
                   className='mt-1 w-full rounded border border-(--mantine-color-default-border) bg-(--mantine-color-body) p-2 text-sm'
                   value={restoreDatabaseInstance}
@@ -682,11 +682,19 @@ export default function GoogleDriveAccountPage() {
             />
 
             <label className='flex items-center gap-2 text-sm'>
-              <input type='checkbox' checked={restoreTruncate} onChange={(event) => setRestoreTruncate(event.target.checked)} />
+              <input
+                type='checkbox'
+                checked={restoreTruncate}
+                onChange={(event) => setRestoreTruncate(event.target.checked)}
+              />
               {tExt(`${K}.restore.modal.truncate`, {})}
             </label>
             <label className='flex items-center gap-2 text-sm'>
-              <input type='checkbox' checked={restoreStartup} onChange={(event) => setRestoreStartup(event.target.checked)} />
+              <input
+                type='checkbox'
+                checked={restoreStartup}
+                onChange={(event) => setRestoreStartup(event.target.checked)}
+              />
               {tExt(`${K}.restore.modal.startup`, {})}
             </label>
           </div>

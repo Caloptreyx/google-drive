@@ -207,11 +207,13 @@ const translations = defineTranslations({
           maxUploadKibPerS: 'Upload rate limit (KiB/s)',
           maxUploadKibPerSHint: 'Throttles every push to this rate. 0 = unlimited.',
           pushWindow: 'UTC push window',
-          pushWindowHint: 'Optional HH:MM-HH:MM window, e.g. 22:00-06:00. Outside it, queued pushes wait. Empty = any time.',
+          pushWindowHint:
+            'Optional HH:MM-HH:MM window, e.g. 22:00-06:00. Outside it, queued pushes wait. Empty = any time.',
           verifyRestore: 'Verify SHA-256 before restoring',
           verifyRestoreHint: 'Checks each archive against the checksum recorded at upload before handing it to Wings.',
           sharedDriveBrowser: 'Shared-drive browser',
-          sharedDriveBrowserHint: 'Lets users browse and pick shared drives on their account page. Requests the broader drive.readonly scope on the next connect; users must reconnect after enabling.',
+          sharedDriveBrowserHint:
+            'Lets users browse and pick shared drives on their account page. Requests the broader drive.readonly scope on the next connect; users must reconnect after enabling.',
           testCredentials: 'Test credentials',
           testHint:
             'Exchanges a throwaway code against Google using the saved credentials - save first, then test. No user account is involved.',

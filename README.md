@@ -19,6 +19,7 @@ This extension requires a panel version of `>=1.2.10`, and is currently on beta.
 - **Visibility**: live progress and cancel in the Uploads table, a Drive storage quota badge next to panel-side totals, and Google's own error reasons surfaced verbatim, so a failed upload is actually diagnosable.
 - **Reconnect banner**: when Google invalidates a stored grant, that account's uploads pause and the page says so; re-linking resumes them automatically.
 - **Shared drives**: paste a folder id, or turn on the optional shared-drive browser to list and pick a shared drive from the account page. The browser requests the broader `drive.readonly` scope on the next connect.
+- **Translations**: English plus Spanish, French, German, Portuguese and Japanese catalogs — the panel's language picker localises the whole page.
 - **Update checks**: the panel's Updates tab shows when a newer release is published on GitHub, with its changelog, next to panel and node updates — checked at startup, every 12 hours, and on demand. Releases are tagged `vX.Y.Z`; pre-releases are never offered.
 - **Restore from Drive**: the Files and Backups tables carry a Restore button that streams the archive back out of Drive, through the panel, into Wings — single-use 15-minute token, no link-sharing, no public URL, no Wings changes. A Drive-only archive whose panel row was deleted is imported as a backup row first, so it shows up in the backups list like any other. Restores can target another server (clone/migrate), restore database-instance backups, and select specific archive paths; optional truncate and startup-setting switches match core's restore options.
 
@@ -82,7 +83,6 @@ Full schemas are in the panel's OpenAPI document once installed.
 
 ## 💭 Roadmap
 
-- Translations: English plus Spanish, French, German, Portuguese and Japanese.
 - Webhook/audit events on push and restore failures, and a CSV export of push history.
 
 ## 💬 Support
