@@ -12,13 +12,15 @@ This extension requires a panel version of `>=1.2.10`, and is currently on beta.
 - **Resumable, verified uploads**: the archive is pulled from the node's own address and uploaded with a resumable session — an interrupted transfer resumes instead of restarting, and the staged bytes are checked to actually *be* the gzip archive, so a download URL that answers `200` with an error page fails the push with the bytes it got instead of shipping them.
 - **Push rules**: include/exclude globs on the server name gate *automatic* pushes — the manual Push button always works. Database backups can be pushed behind one switch.
 - **A folder per server**, created on first push and browsable from the Files table.
-- **Keep-last-N retention**: after each upload only a server's newest N copies stay in Drive; older ones go to the Drive trash (the freshly uploaded file is never pruned).
+- **Retention by count, age and size**: after each upload only a server's newest copies stay in Drive; copies over the count, older than the age limit, or past the per-server size budget go to the Drive trash (the freshly uploaded file is never pruned). Per-user overrides, an account-wide storage cap, and a duplicate/zero-byte cleanup action are on the account page.
+- **Upload throttle and push window**: a KiB/s rate limit and an optional UTC HH:MM-HH:MM window; outside the window queued pushes wait instead of saturating the node link.
+- **SHA-256 verification**: every upload records its archive checksum in Drive `appProperties`; a restore checks it before streaming and fails before touching the server if the bytes do not match.
 - **Cleanup with the backup**: when a backup is deleted from the panel, its Drive copy is trashed too (optional, on by default).
 - **Visibility**: live progress and cancel in the Uploads table, a Drive storage quota badge next to panel-side totals, and Google's own error reasons surfaced verbatim, so a failed upload is actually diagnosable.
 - **Reconnect banner**: when Google invalidates a stored grant, that account's uploads pause and the page says so; re-linking resumes them automatically.
-- **Shared drives**: paste the id of a folder inside a shared drive and uploads nest under it.
+- **Shared drives**: paste a folder id, or turn on the optional shared-drive browser to list and pick a shared drive from the account page. The browser requests the broader `drive.readonly` scope on the next connect.
 - **Update checks**: the panel's Updates tab shows when a newer release is published on GitHub, with its changelog, next to panel and node updates — checked at startup, every 12 hours, and on demand. Releases are tagged `vX.Y.Z`; pre-releases are never offered.
-- **Restore from Drive**: the Files and Backups tables carry a Restore button that streams the archive back out of Drive, through the panel, into Wings — single-use 15-minute token, no link-sharing, no public URL, no Wings changes. A Drive-only archive whose panel row was deleted is imported as a backup row first, so it shows up in the backups list like any other.
+- **Restore from Drive**: the Files and Backups tables carry a Restore button that streams the archive back out of Drive, through the panel, into Wings — single-use 15-minute token, no link-sharing, no public URL, no Wings changes. A Drive-only archive whose panel row was deleted is imported as a backup row first, so it shows up in the backups list like any other. Restores can target another server (clone/migrate), restore database-instance backups, and select specific archive paths; optional truncate and startup-setting switches match core's restore options.
 
 ## 🖼️ Screenshots
 
@@ -50,6 +52,8 @@ Then the settings:
 - **Backup folder name**, **push backups automatically**, **delete the Drive copy when its backup is deleted**, and **keep the newest N copies per server** (retention).
 - **Include / exclude rules** — globs on the server name that gate automatic pushes.
 - **Push database backups**, **folder per server**, and an optional **shared-drive folder id**.
+- **Retention defaults** — keep copies, age (days), per-server GiB and per-user GiB cap.
+- **Upload throttle** (KiB/s), **UTC push window** (`HH:MM-HH:MM`), **verify SHA-256 before restoring**, and the optional **shared-drive browser**.
 
 Scope used: `openid email https://www.googleapis.com/auth/drive.file` — deliberately narrow: one OAuth client covers every panel user, and `drive.file` still keeps it out of the rest of their Drive.
 
@@ -65,9 +69,12 @@ Open **Account → Google Drive** and click **Connect Google Drive**. The page t
 
 - `GET|PUT /api/admin/dev.caloptreyx.gdrive/` (settings), `POST .../test` (credential probe)
 - `GET /api/client/extensions/dev.caloptreyx.gdrive/{status,stats,backups,pushes,files}`,
-  `GET .../connect`, `DELETE .../connection`, `POST .../push`,
+  `GET .../connect`, `DELETE .../connection`, `POST .../push`, `PUT .../settings` (per-user retention),
+  `POST .../cleanup`,
   `DELETE .../push/{backup_uuid}`, `DELETE .../files/{file_id}`, `POST .../restore`
-  (`server_uuid` plus exactly one of `backup_uuid` or `file_id`)
+  (`server_uuid` plus exactly one of `backup_uuid` or `file_id`; optional `target_server_uuid`,
+  `database_instance_uuid`, `paths`, `truncate_directory`, `startup`),
+  `GET .../shared-drives`, `POST .../shared-drives/use`
 - `GET /api/auth/gdrive/callback` (OAuth return);
   `GET /api/auth/gdrive/archive/{token}/backup.tar.gz` (single-use archive stream for Wings)
 
@@ -75,9 +82,8 @@ Full schemas are in the panel's OpenAPI document once installed.
 
 ## 💭 Roadmap
 
-- Restore for database-instance backups — file backups only today; database restores are refused with `412` until they can claim the db-agent's status handshake.
-- Enumerating shared drives directly — currently limited to a pasted folder id because `drives.list` sits outside the `drive.file` scope.
-- Translations (English only for now).
+- Translations: English plus Spanish, French, German, Portuguese and Japanese.
+- Webhook/audit events on push and restore failures, and a CSV export of push history.
 
 ## 💬 Support
 

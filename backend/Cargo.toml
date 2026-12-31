@@ -21,12 +21,17 @@ uuid = { workspace = true }
 indexmap = { workspace = true }
 axum = { workspace = true }
 wings-api = { workspace = true }
+db-agent-api = { workspace = true }
 urlencoding = { workspace = true }
 sqlx = { workspace = true }
 reqwest = { workspace = true }
 garde = { workspace = true }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
 futures-util = { workspace = true }
+sha2 = { workspace = true }
+flate2 = "1"
+tar = "0.4"
 
 [dev-dependencies]
 tower = { workspace = true, features = ["util"] }

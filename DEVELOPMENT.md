@@ -30,7 +30,9 @@ already landed there - rclone-style, from the panel.
 - **Quota badge + mirrored stats**: Drive storage usage (from `about.get`, no scope
   bump needed) next to panel-side upload totals.
 - **Shared drives**: paste the id of a folder inside a shared drive and the backup
-  root is nested under it (enumerating drives would require a broader OAuth scope).
+  root is nested under it, or enable the optional shared-drive browser to list and pick
+  a drive from the account page (that adds the `drive.readonly` scope on the next
+  connect; existing connections must reconnect).
 - **Credential probe**: the Configure page exchanges a throwaway code against Google
   and classifies the answer - a bad client id/secret or a redirect-URI mismatch is
   diagnosed with the exact redirect URI this panel sends, before anyone tries to link.
@@ -90,9 +92,11 @@ Extensions need the `:heavy`/`:nightly-heavy` image, or a development environmen
 6. Click **Test credentials** - it talks to Google using the *saved* settings and tells
    you whether a real link would work, including the exact redirect URI to register.
 
-Scope used: `openid email https://www.googleapis.com/auth/drive.file`. The `drive.file`
-scope is deliberate - Drive only exposes files this app created, so one OAuth client
-covering every panel user still can't read the rest of their Drive.
+Scope used: `openid email https://www.googleapis.com/auth/drive.file`, plus
+`https://www.googleapis.com/auth/drive.readonly` when the shared-drive browser is
+enabled. `drive.file` is deliberate - Drive only exposes files this app created, so one
+OAuth client covering every panel user still can't read the rest of their Drive; the
+browser's extra read-only scope is opt-in and only requested on a fresh connect.
 
 ## Per user
 
@@ -137,9 +141,18 @@ What a restore does, and what it expects:
   callback finds it. Soft-deleted rows are resurrected instead. The import also books a
   completed push row against the file, so the reconcile sweep knows the archive is
   already in Drive rather than re-queueing a backup nothing can download.
-- **Database-instance backups are refused** (`412`): their restore needs the db-agent
-  status claims that live on core's database route, which this feature does not take
-  on. File backups only.
+- **Database-instance backups** restore through Wings' database-instance backup
+  restore route: the route checks the db-agent the same way core does and hands Wings
+  the same `adapter: S3` body with the chosen `database_instance_uuid`.
+- **Clone/migrate restores** pass a different `server_uuid` than the archive's source
+  server: the extension mints (or reuses) a backup row on the target server and streams
+  the same Drive bytes into it. The target server's `backups.restore` and
+  `gdrive.restore` permissions are checked.
+- **Selective restores** accept `paths` (archive-relative file/folder paths); the
+  archive is filtered through a temp spool before Wing extracts it.
+- **SHA-256 verification** checks the archive against the `sha256` tag recorded at
+  upload (in Drive `appProperties`) before streaming; a mismatch fails the restore
+  before the server is touched.
 - **Core's own Restore/Download buttons do not work on Drive rows.** They compute an
   S3-presigned URL from the row's `disk`/configuration and will 412 on a
   configuration-less imported row (or hand Wings a URL that 404s). Use the extension's
@@ -190,22 +203,32 @@ the user's later backups to the impersonator's Drive.
   `pushes`, `push`, `files` (with `folder_id` drill-down, validated against the
   caller's tree), `DELETE /files/{file_id}` (refuses folders, walks the parent chain),
   `DELETE /push/{backup_uuid}`, `POST /restore` (payload: `server_uuid` plus exactly
-  one of `backup_uuid` or `file_id`, plus `truncate_directory` / `restore_startup`).
+  one of `backup_uuid` or `file_id`; optional `database_instance_uuid`, `paths`,
+  `truncate_directory`, `restore_startup`), `PUT /settings` (per-user retention),
+  `POST /cleanup`, `GET /shared-drives`, `POST /shared-drives/use`.
 - Admin: `add_admin_api_router`, base `/dev.caloptreyx.gdrive` (GET/PUT settings,
   `POST /test` credential probe).
   Deliberately *not* `/extensions/<pkg>`: that path collides with core's
   `PATCH /api/admin/extensions/{extension}` toggle and would 405 it.
 
+## Translations
+
+UI strings live in `frontend/src/translations.ts` (English). Locale catalogs live in
+`frontend/public/translations/<lang>/dev.caloptreyx.gdrive.json` with the shape
+`{ "items": {}, "translations": <mirror of the English tree> }`. Supported locales:
+`es`, `fr`, `de`, `pt`, `ja`. The panel's vite translations plugin merges them at build
+time. The extension source string is the fallback when a key is missing.
+
 ## Known limitations
 
-- Shared drives work through the pasted folder id only; drives are not enumerated
-  (`drives.list` is outside the `drive.file` scope, by design).
-- Restore covers server (file) backups only - database-instance backups cannot be
-  restored from Drive yet, and the panel-side streaming means large archives consume
-  panel bandwidth while Wings pulls them.
+- Shared-drive enumeration needs the optional `drive.readonly` scope, which is only
+  requested when the operator enables the browser and the user reconnects.
+- Restores stream through the panel, so large archives consume panel bandwidth while
+  Wings pulls them.
 - *Push again* on a Drive-imported row fails with core's `no backup configuration`
   message: core's download URL requires the row's backup configuration, and an imported
   row has none. The archive is already in Drive, which is the point - use Restore.
 - Retention only prunes files carrying this extension's upload tag, so files pushed by
   older versions (before tags existed) are not counted against keep-last-N.
-- Translations are English only; other locales fall back to the source strings.
+- Locale catalogs cover the five bundled locales; other panel languages fall back to
+  the English source strings.

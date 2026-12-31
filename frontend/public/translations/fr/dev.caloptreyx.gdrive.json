@@ -1,0 +1,214 @@
+{
+  "items": {},
+  "translations": {
+    "pages": {
+      "account": {
+        "googleDrive": {
+          "title": "Google Drive",
+          "subtitle": "Associez votre compte Google Drive et envoyez-y les sauvegardes de vos serveurs.",
+          "notConfiguredTitle": "Pas encore configuré",
+          "notConfigured": "Google Drive n’est pas encore configuré sur ce panel. Un administrateur doit saisir les identifiants Google OAuth dans l’extension avant que vous puissiez associer un compte.",
+          "connection": {
+            "title": "Connexion",
+            "status": {
+              "linked": "Associé",
+              "reauth": "Reconnexion requise"
+            },
+            "reauth": {
+              "title": "Google a refusé la connexion enregistrée",
+              "content": "Google a refusé l’autorisation de rafraîchissement de ce compte — elle a été révoquée, a expiré ou l’accès a été retiré — les envois sont donc en pause jusqu’à ce que vous vous reconnectiez. Les envois en file d’attente reprendront automatiquement après la reconnexion."
+            },
+            "account": "Compte Google",
+            "folder": "Dossier de sauvegarde",
+            "connectedAt": "Associé le",
+            "lastUsedAt": "Dernière utilisation",
+            "never": "Jamais",
+            "empty": "Aucun compte associé. Connectez un compte pour commencer à envoyer vos sauvegardes vers Drive.",
+            "scope": "Accès accordé"
+          },
+          "stats": {
+            "title": "Stockage et envois",
+            "usage": "{used} utilisés sur {total}",
+            "usageOnly": "{used} utilisés",
+            "unavailable": "L’utilisation du stockage est indisponible pour le moment.",
+            "mirrored": "{count} envois répliqués · {size} au total"
+          },
+          "settings": {
+            "title": "Rétention et doublons",
+            "keepCopies": "Conserver les dernières copies par serveur",
+            "keepCopiesHint": "Nombre maximal de sauvegardes à conserver par serveur dans Google Drive (0 = tout conserver / illimité). Les sauvegardes plus anciennes sont automatiquement déplacées vers la corbeille Drive lors de nouveaux envois.",
+            "save": "Enregistrer la limite de rétention",
+            "cleanDuplicates": "Nettoyer les doublons et anciennes sauvegardes",
+            "cleanDuplicatesHint": "Analyse votre Google Drive pour supprimer les doublons, retirer les envois incomplets de 0 octet et appliquer immédiatement votre limite de rétention.",
+            "savedToast": "Limite de rétention des sauvegardes enregistrée.",
+            "cleanedToast": "{count} fichier(s) en double ou ancien(s) nettoyé(s) dans Drive.",
+            "keepAgeDays": "Supprimer les copies de plus de (jours)",
+            "keepAgeDaysHint": "0 désactive la limite d’âge. Les copies Drive plus anciennes vont à la corbeille après chaque envoi.",
+            "keepMaxGb": "Conserver au maximum par serveur (Gio)",
+            "keepMaxGbHint": "0 désactive la limite de taille. Les copies les plus récentes sont conservées jusqu’à atteindre ce quota."
+          },
+          "sharedDrive": {
+            "title": "Destination des sauvegardes",
+            "myDrive": "Mon Drive",
+            "reconnect": "Reconnectez Google Drive pour parcourir et choisir des Drives partagés.",
+            "saved": "Destination des sauvegardes mise à jour."
+          },
+          "button": {
+            "connect": "Connecter Google Drive",
+            "unlink": "Dissocier",
+            "push": "Envoyer vers Drive",
+            "pushAgain": "Renvoyer",
+            "retry": "Réessayer",
+            "cancel": "Annuler",
+            "delete": "Supprimer",
+            "restore": "Restaurer",
+            "refresh": "Actualiser"
+          },
+          "unlink": {
+            "modal": {
+              "title": "Dissocier ce compte Google ?",
+              "content": "Les sauvegardes déjà envoyées sur Drive restent en place. Ce panel ne pourra plus envoyer ni parcourir vos fichiers jusqu’à ce que vous associiez à nouveau un compte."
+            },
+            "toast": "Compte Google Drive dissocié."
+          },
+          "toast": {
+            "queued": "Sauvegarde ajoutée à la file d’envoi vers Google Drive.",
+            "cancelled": "Envoi retiré de la file d’attente.",
+            "restored": "Restauration lancée — le serveur s’arrête et l’archive va être transférée depuis Google Drive."
+          },
+          "restore": {
+            "modal": {
+              "title": "Restaurer ce serveur depuis Google Drive ?",
+              "content": "Le serveur est arrêté et ses fichiers sont remplacés par cette archive. La copie est téléchargée depuis votre Google Drive via le panel pendant la restauration : gardez le panel et Drive accessibles. Tout ce qui se trouve actuellement sur le serveur est écrasé.",
+              "target": "Restaurer sur le serveur",
+              "targetHint": "Choisissez un autre serveur pour y cloner l’archive. Ses fichiers seront écrasés.",
+              "database": "Instance de base de données (sauvegardes de BDD uniquement)",
+              "databaseNone": "Pas une sauvegarde de base de données",
+              "paths": "Restaurer uniquement ces chemins (optionnel)",
+              "pathsHint": "Un chemin ou dossier d’archive par ligne ou séparé par des virgules. Laissez vide pour restaurer toute l’archive.",
+              "truncate": "Supprimer les fichiers existants avant extraction",
+              "startup": "Appliquer les paramètres de démarrage enregistrés dans la sauvegarde"
+            }
+          },
+          "files": {
+            "title": "Fichiers dans Drive",
+            "columns": {
+              "name": "Fichier",
+              "size": "Taille",
+              "modified": "Modifié",
+              "open": "Ouvrir",
+              "action": "Action"
+            },
+            "empty": "Rien dans Drive pour le moment. Envoyez une sauvegarde et elle apparaîtra ici.",
+            "emptyFolder": "Ce dossier est vide.",
+            "back": "Retour au dossier de sauvegarde",
+            "openFolder": "Ouvrir le dossier",
+            "noAction": "—",
+            "loadMore": "Charger plus",
+            "noDate": "—",
+            "delete": {
+              "modal": {
+                "title": "Supprimer ce fichier de Drive ?",
+                "content": "La copie dans Google Drive est placée dans la corbeille. La sauvegarde reste dans le panel et peut être renvoyée."
+              },
+              "toast": "Fichier déplacé vers la corbeille Drive."
+            }
+          },
+          "backups": {
+            "title": "Sauvegardes",
+            "columns": {
+              "server": "Serveur",
+              "backup": "Sauvegarde",
+              "size": "Taille",
+              "created": "Créée",
+              "status": "Drive",
+              "action": "Action"
+            },
+            "empty": "Aucune sauvegarde terminée disponible pour le moment. Créez d’abord une sauvegarde sur l’un de vos serveurs.",
+            "search": "Rechercher des serveurs ou des sauvegardes"
+          },
+          "pushes": {
+            "title": "Envois",
+            "columns": {
+              "upload": "Sauvegarde",
+              "status": "Statut",
+              "progress": "Progression",
+              "requested": "Demandé",
+              "error": "Erreur",
+              "action": "Action"
+            },
+            "empty": "Rien n’a encore été envoyé vers Google Drive.",
+            "deletedBackup": "Sauvegarde supprimée",
+            "attempts": "Tentative {attempt}",
+            "noError": "—"
+          },
+          "notPushed": "Non envoyé",
+          "status": {
+            "pending": "En file",
+            "running": "Envoi en cours",
+            "completed": "Envoyé",
+            "failed": "Échec"
+          }
+        }
+      },
+      "admin": {
+        "googleDrive": {
+          "title": "Sauvegardes Google Drive",
+          "description": "Identifiants du client Google OAuth unique utilisé par vos utilisateurs pour associer leur propre compte Drive. Créez-les dans la console Google Cloud en tant qu’application Web, puis collez l’URI de redirection ci-dessous.",
+          "redirectUri": "URI de redirection",
+          "redirectUriHint": "Ajoutez exactement cette URI au client OAuth dans la console Google Cloud.",
+          "clientId": "ID client",
+          "clientIdPlaceholder": "1234567890-abcdefg.apps.googleusercontent.com",
+          "clientSecret": "Secret client",
+          "clientSecretPlaceholder": "Laisser vide pour conserver le secret enregistré",
+          "clientSecretStored": "Un secret est déjà enregistré. Saisissez-en un nouveau uniquement pour le renouveler.",
+          "clientSecretMissing": "Aucun secret enregistré — l’extension ne peut pas fonctionner tant que vous n’en avez pas enregistré un.",
+          "folderName": "Nom du dossier de sauvegarde",
+          "folderNameHint": "Dossier créé dans le Drive de chaque utilisateur pour regrouper ses sauvegardes.",
+          "autoPush": "Envoyer automatiquement les sauvegardes",
+          "autoPushHint": "Lorsqu’une sauvegarde de serveur se termine, l’ajouter directement à la file d’envoi du Drive associé au propriétaire. Les utilisateurs peuvent toujours envoyer manuellement dans tous les cas.",
+          "deleteCopy": "Supprimer la copie Drive avec la sauvegarde",
+          "deleteCopyHint": "Supprimer une sauvegarde dans le panel — y compris lors du nettoyage par rétention — déplace aussi sa copie Google Drive vers la corbeille. Désactivez cette option pour conserver Drive comme une archive hors de portée du panel.",
+          "keepCopies": "Conserver les dernières copies par serveur",
+          "keepCopiesHint": "Après chaque envoi, seules les dernières copies de chaque serveur restent dans Drive ; les plus anciennes vont à la corbeille. 0 conserve tout.",
+          "pushInclude": "Envoyer uniquement ces serveurs",
+          "pushIncludeHint": "Motifs glob sur le nom du serveur, séparés par des retours à la ligne ou des virgules, ex. prod-* ou staging?. Laisser vide pour inclure tous les serveurs. Les envois manuels ignorent cette liste.",
+          "pushExclude": "Ne jamais envoyer ces serveurs",
+          "pushExcludeHint": "Même syntaxe glob, et prioritaire sur la liste d’inclusion. Les envois manuels ignorent aussi cette liste.",
+          "pushDatabaseBackups": "Envoyer aussi les sauvegardes de bases de données",
+          "pushDatabaseBackupsHint": "Les sauvegardes d’instances de base de données sont mises en file et envoyées avec les sauvegardes de fichiers, et apparaissent dans la liste des envois sur les pages de compte des utilisateurs.",
+          "folderPerServer": "Un dossier par serveur",
+          "folderPerServerHint": "Chaque serveur dispose d’un sous-dossier à son nom au lieu d’un dossier plat unique. S’applique aux nouveaux envois ; les fichiers déjà dans Drive restent en place.",
+          "sharedFolderId": "ID de dossier de Drive partagé",
+          "sharedFolderIdHint": "Optionnel. ID d’un dossier dans un Drive partagé où placer le dossier de sauvegarde (vide = Mon Drive de chaque utilisateur). S’applique à la prochaine connexion d’un compte — dissociez et reconnectez pour déplacer un compte existant.",
+          "keepAgeDays": "Supprimer les copies Drive de plus de (jours)",
+          "keepAgeDaysHint": "Valeur par défaut globale ; les utilisateurs peuvent la remplacer. 0 = aucune limite d’âge.",
+          "keepMaxGb": "Conserver au maximum par serveur (Gio)",
+          "keepMaxGbHint": "Valeur par défaut globale ; les utilisateurs peuvent la remplacer. 0 = aucune limite de taille.",
+          "maxUserGb": "Quota de stockage par utilisateur (Gio)",
+          "maxUserGbHint": "Sur l’ensemble des serveurs d’un utilisateur, les copies marquées les plus anciennes sont purgées au-delà de ce total. 0 = aucune limite.",
+          "maxUploadKibPerS": "Limite de débit d’envoi (Kio/s)",
+          "maxUploadKibPerSHint": "Limite chaque envoi à ce débit. 0 = illimité.",
+          "pushWindow": "Plage horaire d’envoi (UTC)",
+          "pushWindowHint": "Plage HH:MM-HH:MM optionnelle, ex. 22:00-06:00. En dehors, les envois en file attendent. Vide = à tout moment.",
+          "verifyRestore": "Vérifier le SHA-256 avant la restauration",
+          "verifyRestoreHint": "Vérifie chaque archive par rapport à la somme de contrôle enregistrée lors de l’envoi avant de la transmettre à Wings.",
+          "sharedDriveBrowser": "Navigateur de Drives partagés",
+          "sharedDriveBrowserHint": "Permet aux utilisateurs de parcourir et choisir des Drives partagés sur leur page de compte. Demande la portée drive.readonly plus large à la prochaine connexion ; les utilisateurs doivent se reconnecter après activation.",
+          "testCredentials": "Tester les identifiants",
+          "testHint": "Échange un code factice auprès de Google avec les identifiants enregistrés — enregistrez d’abord, puis testez. Aucun compte utilisateur n’est impliqué.",
+          "testValid": "Google a accepté les identifiants enregistrés — une vraie liaison devrait fonctionner.",
+          "testInvalid": "Google a refusé les identifiants enregistrés.",
+          "support": "Support et demandes de fonctionnalités",
+          "button": {
+            "save": "Enregistrer"
+          },
+          "toast": {
+            "saved": "Paramètres Google Drive enregistrés.",
+            "configured": "Google Drive est maintenant configuré."
+          }
+        }
+      }
+    }
+  }
+}

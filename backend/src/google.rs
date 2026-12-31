@@ -31,8 +31,20 @@ pub const INVALID_GRANT: &str = "invalid_grant";
 /// between versions. `appProperties` (plural of *app*) is the app-private namespace
 /// under the `drive.file` scope, so the tag is invisible outside this extension.
 pub const SERVER_PROPERTY: &str = "dev_caloptreyx_gdrive_server";
-/// Companion tag with the backup's UUID, for "which panel backup is this file?" lookups.
+
+/// The backup this archive came from, for "which panel backup is this file?" lookups
+/// and restore identity.
 pub const BACKUP_PROPERTY: &str = "dev_caloptreyx_gdrive_backup";
+
+/// SHA-256 of the exact archive bytes, stamped at upload and checked on restore.
+pub const CHECKSUM_PROPERTY: &str = "dev_caloptreyx_gdrive_sha256";
+
+/// `SERVER` or `DATABASE_INSTANCE`, so a Drive-only archive can be imported with its
+/// original backup kind.
+pub const KIND_PROPERTY: &str = "dev_caloptreyx_gdrive_kind";
+
+/// Database engine (`postgres`, `mariadb`, `mongodb`, ...) for database backups.
+pub const DATABASE_TYPE_PROPERTY: &str = "dev_caloptreyx_gdrive_database_type";
 
 /// A deliberately unsatisfiable authorization code for the admin credential probe.
 pub const PROBE_CODE: &str = "calagopus-credential-probe";
@@ -42,6 +54,11 @@ pub const PROBE_CODE: &str = "calagopus-credential-probe";
 /// the backups we write. `openid email` is only there so the panel can show *which*
 /// Google account got linked.
 pub const SCOPES: &str = "openid email https://www.googleapis.com/auth/drive.file";
+
+/// Restricted scope needed only by the optional shared-drive browser: `drives.list` is
+/// outside `drive.file`. It is requested only when the operator explicitly enables that
+/// picker, and grants read access to the user's whole Drive - the UI and docs must say so.
+pub const DRIVE_READONLY_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
 
 #[derive(Debug, Deserialize)]
 pub struct TokenResponse {
@@ -80,12 +97,13 @@ pub fn authorize_url(
     redirect_uri: &str,
     state: &str,
     login_hint: Option<&str>,
+    scopes: &str,
 ) -> String {
     let mut url = format!(
         "{AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&state={}&access_type=offline&prompt=consent",
         urlencoding::encode(client_id),
         urlencoding::encode(redirect_uri),
-        urlencoding::encode(SCOPES),
+        urlencoding::encode(scopes),
         urlencoding::encode(state),
     );
 
@@ -336,7 +354,7 @@ pub struct FileRef {
 }
 
 /// A single file as `files.list` describes it.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileMetadata {
     pub id: CompactString,
@@ -475,7 +493,7 @@ pub async fn file_ref(
 
 /// Everything a restore needs to know about one file: identity tags, name, size, trash
 /// state - read in a single `files.get`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriveFileProps {
     pub id: CompactString,
@@ -682,6 +700,9 @@ pub async fn start_resumable_upload(
     length: u64,
     server_uuid: &str,
     backup_uuid: &str,
+    sha256: &str,
+    kind: &str,
+    database_type: Option<&str>,
 ) -> Result<CompactString, anyhow::Error> {
     // Identity stamped into the file itself: retention prunes on the server tag and the
     // backup tag answers "which panel backup is this file?" without a DB lookup.
@@ -694,6 +715,20 @@ pub async fn start_resumable_upload(
         CompactString::from(BACKUP_PROPERTY),
         CompactString::from(backup_uuid),
     );
+    app_properties.insert(
+        CompactString::from(CHECKSUM_PROPERTY),
+        CompactString::from(sha256),
+    );
+    app_properties.insert(
+        CompactString::from(KIND_PROPERTY),
+        CompactString::from(kind),
+    );
+    if let Some(database_type) = database_type {
+        app_properties.insert(
+            CompactString::from(DATABASE_TYPE_PROPERTY),
+            CompactString::from(database_type),
+        );
+    }
 
     let body = ResumableInit {
         name: name.into(),
@@ -779,6 +814,50 @@ pub fn committed_bytes(response: &reqwest::Response) -> u64 {
         .and_then(|end| end.parse::<u64>().ok())
         .map(|end| end + 1)
         .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedDrive {
+    pub id: CompactString,
+    pub name: CompactString,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedDriveList {
+    #[serde(default)]
+    drives: Vec<SharedDrive>,
+    #[serde(default)]
+    next_page_token: Option<CompactString>,
+}
+
+/// Enumerate the user's shared drives. Only succeeds when the connection was granted the
+/// optional `drive.readonly` scope.
+pub async fn list_shared_drives(
+    client: &reqwest::Client,
+    access_token: &str,
+) -> Result<Vec<SharedDrive>, anyhow::Error> {
+    let mut drives = Vec::new();
+    let mut page_token: Option<CompactString> = None;
+
+    for _ in 0..10 {
+        let mut request = client
+            .get("https://www.googleapis.com/drive/v3/drives")
+            .bearer_auth(access_token)
+            .query(&[("pageSize", "100"), ("fields", "nextPageToken,drives(id,name)")]);
+        if let Some(token) = page_token.as_deref() {
+            request = request.query(&[("pageToken", token)]);
+        }
+        let list: SharedDriveList = request.send().await?.error_for_status()?.json().await?;
+        drives.extend(list.drives);
+        page_token = list.next_page_token;
+        if page_token.is_none() {
+            break;
+        }
+    }
+
+    Ok(drives)
 }
 
 #[cfg(test)]

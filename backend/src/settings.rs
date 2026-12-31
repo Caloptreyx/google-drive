@@ -67,6 +67,20 @@ pub struct GDriveSettingsData {
     /// unlinks and connects again. Enumerating shared drives needs a broader OAuth
     /// scope than this extension asks for, which is why the ID is pasted by hand.
     pub shared_folder_id: compact_str::CompactString,
+    /// Age limit for a server's backups in Drive, in days. 0 keeps everything.
+    pub keep_age_days: i64,
+    /// Size limit for one server's backups in Drive, in GiB. 0 keeps everything.
+    pub keep_max_gb: i64,
+    /// Total Drive storage cap per linked user, in GiB. 0 disables the cap.
+    pub max_user_gb: i64,
+    /// Upload rate limit in KiB/s. 0 = unlimited.
+    pub max_upload_kib_per_s: i64,
+    /// Optional UTC push window such as `22:00-06:00`. Empty = push any time.
+    pub push_window: compact_str::CompactString,
+    /// Verify a Drive archive's SHA-256 before handing it to Wings on restore.
+    pub verify_restore: bool,
+    /// Offer the shared-drive picker. Requests the broader drive.readonly scope.
+    pub shared_drive_browser: bool,
 }
 
 impl Default for GDriveSettingsData {
@@ -83,6 +97,13 @@ impl Default for GDriveSettingsData {
             push_database_backups: true,
             folder_per_server: true,
             shared_folder_id: compact_str::CompactString::default(),
+            keep_age_days: 0,
+            keep_max_gb: 0,
+            max_user_gb: 0,
+            max_upload_kib_per_s: 0,
+            push_window: compact_str::CompactString::default(),
+            verify_restore: true,
+            shared_drive_browser: false,
         }
     }
 }
@@ -132,7 +153,20 @@ impl SettingsSerializeExt for GDriveSettingsData {
                     "false"
                 },
             )
-            .write_raw_setting("shared_folder_id", self.shared_folder_id.clone());
+            .write_raw_setting("shared_folder_id", self.shared_folder_id.clone())
+            .write_raw_setting("keep_age_days", self.keep_age_days.to_string())
+            .write_raw_setting("keep_max_gb", self.keep_max_gb.to_string())
+            .write_raw_setting("max_user_gb", self.max_user_gb.to_string())
+            .write_raw_setting("max_upload_kib_per_s", self.max_upload_kib_per_s.to_string())
+            .write_raw_setting("push_window", self.push_window.clone())
+            .write_raw_setting(
+                "verify_restore",
+                if self.verify_restore { "true" } else { "false" },
+            )
+            .write_raw_setting(
+                "shared_drive_browser",
+                if self.shared_drive_browser { "true" } else { "false" },
+            );
 
         // an empty secret means "not configured yet", so don't bother encrypting a blank
         if self.client_secret.is_empty() {
@@ -199,7 +233,67 @@ impl SettingsDeserializeExt for GDriveSettingsDeserializer {
             shared_folder_id: deserializer
                 .take_raw_setting("shared_folder_id")
                 .unwrap_or_default(),
+            keep_age_days: deserializer
+                .take_raw_setting("keep_age_days")
+                .and_then(|raw| raw.parse().ok())
+                .unwrap_or(0),
+            keep_max_gb: deserializer
+                .take_raw_setting("keep_max_gb")
+                .and_then(|raw| raw.parse().ok())
+                .unwrap_or(0),
+            max_user_gb: deserializer
+                .take_raw_setting("max_user_gb")
+                .and_then(|raw| raw.parse().ok())
+                .unwrap_or(0),
+            max_upload_kib_per_s: deserializer
+                .take_raw_setting("max_upload_kib_per_s")
+                .and_then(|raw| raw.parse().ok())
+                .unwrap_or(0),
+            push_window: deserializer
+                .take_raw_setting("push_window")
+                .unwrap_or_default(),
+            verify_restore: deserializer
+                .take_raw_setting("verify_restore")
+                .is_none_or(|raw| raw == "true"),
+            shared_drive_browser: deserializer
+                .take_raw_setting("shared_drive_browser")
+                .is_some_and(|raw| raw == "true"),
         }))
+    }
+}
+
+/// Parse `HH:MM-HH:MM` into minutes from midnight. A window whose end is before its start
+/// wraps midnight (e.g. `22:00-06:00`). `start == end` means the whole day.
+pub fn parse_push_window(spec: &str) -> Option<(u32, u32)> {
+    let spec = spec.trim();
+    if spec.is_empty() {
+        return None;
+    }
+    let (start, end) = spec.split_once('-')?;
+    let parse_time = |value: &str| -> Option<u32> {
+        let (hour, minute) = value.trim().split_once(':')?;
+        let hour: u32 = hour.parse().ok()?;
+        let minute: u32 = minute.parse().ok()?;
+        (hour < 24 && minute < 60).then_some(hour * 60 + minute)
+    };
+    Some((parse_time(start)?, parse_time(end)?))
+}
+
+/// Whether the operator's UTC push window allows starting an upload at `now`. An empty or
+/// malformed spec never blocks (misconfiguration must not silently stop backups).
+pub fn push_window_allows(spec: &str, now: chrono::DateTime<chrono::Utc>) -> bool {
+    use chrono::Timelike;
+    let Some((start, end)) = parse_push_window(spec) else {
+        return true;
+    };
+    if start == end {
+        return true;
+    }
+    let minute = now.hour() * 60 + now.minute();
+    if start < end {
+        minute >= start && minute < end
+    } else {
+        minute >= start || minute < end
     }
 }
 
