@@ -24,11 +24,15 @@ export const gdriveConnectionSchema = z.object({
    */
   needsReauth: z.boolean(),
   keepCopies: z.number().nullable().optional(),
+  keepAgeDays: z.number().nullable().optional(),
+  keepMaxGb: z.number().nullable().optional(),
 });
 export type GDriveConnection = z.infer<typeof gdriveConnectionSchema>;
 
 export const gdriveUserSettingsSchema = z.object({
   keepCopies: z.number().nullable(),
+  keepAgeDays: z.number().nullable(),
+  keepMaxGb: z.number().nullable(),
 });
 export type GDriveUserSettings = z.infer<typeof gdriveUserSettingsSchema>;
 
@@ -61,6 +65,8 @@ export type GDrivePush = z.infer<typeof gdrivePushSchema>;
 export const gdriveStatusSchema = z.object({
   configured: z.boolean(),
   connection: gdriveConnectionSchema.nullable(),
+  sharedDriveBrowser: z.boolean(),
+  maxUserGb: z.number(),
 });
 export type GDriveStatus = z.infer<typeof gdriveStatusSchema>;
 
@@ -160,6 +166,14 @@ export const gdriveConfigSchema = z.object({
   folderPerServer: z.boolean(),
   /** Folder id inside a shared drive to nest the backup folder under; empty = My Drive. */
   sharedFolderId: z.string().max(255),
+  keepAgeDays: z.number().min(0),
+  keepMaxGb: z.number().min(0),
+  maxUserGb: z.number().min(0),
+  maxUploadKibPerS: z.number().min(0),
+  /** UTC window `HH:MM-HH:MM`, empty = push any time. */
+  pushWindow: z.string().max(32),
+  verifyRestore: z.boolean(),
+  sharedDriveBrowser: z.boolean(),
 });
 export type GDriveConfig = z.infer<typeof gdriveConfigSchema>;
 
@@ -176,6 +190,13 @@ export const gdriveAdminSettingsSchema = z.object({
   pushDatabaseBackups: z.boolean(),
   folderPerServer: z.boolean(),
   sharedFolderId: z.string(),
+  keepAgeDays: z.number(),
+  keepMaxGb: z.number(),
+  maxUserGb: z.number(),
+  maxUploadKibPerS: z.number(),
+  pushWindow: z.string(),
+  verifyRestore: z.boolean(),
+  sharedDriveBrowser: z.boolean(),
 });
 export type GDriveAdminSettings = z.infer<typeof gdriveAdminSettingsSchema>;
 
@@ -191,6 +212,24 @@ export const gdriveSavedSchema = z.object({ configured: z.boolean() });
 
 /** Restore accepted: the node now owns the operation and the server status flips. */
 export const gdriveRestoredSchema = z.object({ restored: z.boolean() });
+
+export const gdriveSharedDriveSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+export type GDriveSharedDrive = z.infer<typeof gdriveSharedDriveSchema>;
+
+export const gdriveSharedDrivesSchema = z.object({
+  sharedDriveBrowser: z.boolean(),
+  scopeGranted: z.boolean(),
+  drives: z.array(gdriveSharedDriveSchema),
+});
+export type GDriveSharedDrives = z.infer<typeof gdriveSharedDrivesSchema>;
+
+export const gdriveUseDriveSchema = z.object({
+  folderId: z.string(),
+  folderName: z.string(),
+});
 
 /**
  * Query keys. Kept local rather than added to core's `queryKeys`, which the panel owns.

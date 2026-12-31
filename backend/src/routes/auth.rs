@@ -12,9 +12,9 @@ mod get {
         GetState,
         response::{ApiResponse, ApiResponseResult},
     };
-    use tower_cookies::{Cookie, Cookies, cookie::SameSite};
-
-    use super::super::{CALLBACK_PATH, STATE_COOKIE, redirect_uri, state_cache_key};
+    use super::super::{
+        STATE_COOKIE, clear_state_cookie_header, cookie_value, redirect_uri, state_cache_key,
+    };
     use crate::{google, settings::GDriveSettingsData};
 
     #[utoipa::path(get, path = "/callback", responses(
@@ -24,7 +24,7 @@ mod get {
     ))]
     pub async fn route(
         state: GetState,
-        cookies: Cookies,
+        headers: axum::http::HeaderMap,
         axum::extract::Query(params): axum::extract::Query<
             std::collections::HashMap<String, String>,
         >,
@@ -49,14 +49,7 @@ mod get {
 
         // Consume the cookie so it cannot be replayed, then compare it against the
         // `state` Google echoed back. Either mismatch means this callback is forged.
-        let cookie_state = cookies.get(STATE_COOKIE).map(|c| c.value().to_owned());
-        cookies.remove(
-            Cookie::build((STATE_COOKIE, ""))
-                .path(CALLBACK_PATH)
-                .same_site(SameSite::Lax)
-                .http_only(true)
-                .build(),
-        );
+        let cookie_state = cookie_value(&headers, STATE_COOKIE);
 
         if cookie_state.as_deref() != Some(returned_state.as_str()) || cached_user.is_none() {
             return redirect(&app_url, "/account/google-drive?error=csrf");
@@ -247,6 +240,10 @@ mod get {
 
     fn redirect(app_url: &str, path: &str) -> ApiResponseResult {
         ApiResponse::new(axum::body::Body::empty())
+            .with_header(
+                "Set-Cookie",
+                clear_state_cookie_header(app_url.starts_with("https://")),
+            )
             .with_header("Location", format!("{app_url}{path}"))
             .with_status(StatusCode::SEE_OTHER)
             .ok()
@@ -263,7 +260,15 @@ mod get {
 /// panel-side from Drive using the linking user's stored grant, which is why the files
 /// can stay private: no link-sharing, no public URL, no interstitial.
 mod archive {
+    use std::{
+        io::{BufReader, BufWriter},
+        path::PathBuf,
+    };
+
     use axum::http::StatusCode;
+    use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+    use futures_util::StreamExt;
+    use sha2::{Digest, Sha256};
     use shared::{
         GetState,
         response::{ApiResponse, ApiResponseResult},
@@ -272,8 +277,92 @@ mod archive {
     use crate::{
         google,
         models::{GDriveConnection, GDriveRestoreToken},
-        tokens,
+        settings, tokens,
     };
+
+    #[derive(Clone)]
+    struct DeleteOnDrop {
+        path: PathBuf,
+    }
+
+    impl Drop for DeleteOnDrop {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    async fn spool(
+        response: reqwest::Response,
+        path: &std::path::Path,
+    ) -> Result<(u64, String), anyhow::Error> {
+        if let Some(parent) = path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        let mut file = tokio::fs::File::create(path).await?;
+        let mut total = 0u64;
+        let mut hasher = Sha256::new();
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk?;
+            hasher.update(&chunk);
+            total += chunk.len() as u64;
+            tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await?;
+        }
+        tokio::io::AsyncWriteExt::flush(&mut file).await?;
+        Ok((total, hex(&hasher.finalize())))
+    }
+
+    fn normalize_path(path: &str) -> String {
+        let path = path.replace('\\', "/");
+        let path = path.trim_start_matches("./").trim_start_matches('/');
+        path.trim_end_matches('/').to_string()
+    }
+
+    fn selected_path(path: &str, wanted: &[String]) -> bool {
+        let path = normalize_path(path);
+        if path.is_empty() {
+            return false;
+        }
+        wanted.iter().any(|want| {
+            let want = normalize_path(want);
+            want.is_empty() || path == want || path.starts_with(&format!("{want}/"))
+        })
+    }
+
+    fn filter_archive(
+        input: &PathBuf,
+        output: &PathBuf,
+        wanted: &[String],
+    ) -> Result<usize, anyhow::Error> {
+        let decoder = GzDecoder::new(BufReader::new(std::fs::File::open(input)?));
+        let mut archive = tar::Archive::new(decoder);
+        let encoder = GzEncoder::new(
+            BufWriter::new(std::fs::File::create(output)?),
+            Compression::default(),
+        );
+        let mut builder = tar::Builder::new(encoder);
+        let mut kept = 0usize;
+
+        for entry in archive.entries()? {
+            let mut entry = entry?;
+            let path = entry.path()?.to_string_lossy().to_string();
+            if !selected_path(&path, wanted) {
+                continue;
+            }
+            let header = entry.header().clone();
+            builder.append(&header, &mut entry)?;
+            kept += 1;
+        }
+
+        let encoder = builder.into_inner()?;
+        let writer = encoder.finish()?;
+        writer.into_inner().map_err(|err| err.into_error())?.sync_all()?;
+        Ok(kept)
+    }
 
     #[utoipa::path(get, path = "/archive/{token}/backup.tar.gz", responses(
         (status = OK, body = String),
@@ -291,10 +380,6 @@ mod archive {
         axum::extract::Path(token): axum::extract::Path<uuid::Uuid>,
     ) -> ApiResponseResult {
         // Consume *before* anything else: whatever happens next, this token is spent.
-        // Burning it even on a failure is deliberate - the restore that minted it is
-        // already failing at that point, and a live token nothing will use is pure
-        // liability. `DELETE ... RETURNING` also makes this the single-use gate under
-        // concurrent fetches: exactly one caller wins the row.
         let Some(minted) = GDriveRestoreToken::consume(&state.database, token)
             .await
             .map_err(ApiResponse::from)?
@@ -313,10 +398,6 @@ mod archive {
             })?;
 
         let client = tokens::client()?;
-
-        // Surfaced *and* logged: Wings' S3-restore fetch never checks the status code,
-        // so an error body here becomes a confusing extraction failure on the node -
-        // the panel-side log is where this failure is actually diagnosable.
         let access_token = match tokens::access_token(&client, &state, &connection).await {
             Ok(access_token) => access_token,
             Err(err) => {
@@ -328,6 +409,19 @@ mod archive {
                 .ok();
             }
         };
+
+        let verify = settings::current(&state)
+            .await
+            .map(|settings| settings.verify_restore)
+            .unwrap_or(true);
+        let expected_sha256 = google::file_props(&client, &access_token, &minted.file_id)
+            .await
+            .ok()
+            .and_then(|props| {
+                props
+                    .app_properties
+                    .and_then(|props| props.get(google::CHECKSUM_PROPERTY).map(|v| v.to_string()))
+            });
 
         let response = match google::download_file(&client, &access_token, &minted.file_id).await {
             Ok(response) => response,
@@ -344,25 +438,114 @@ mod archive {
             }
         };
 
-        let content_length = response
-            .headers()
-            .get(axum::http::header::CONTENT_LENGTH)
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_owned);
+        let base = std::env::temp_dir()
+            .join("calagopus-gdrive-restore")
+            .join(minted.token.to_string());
+        let spool_path = base.with_extension("tar.gz");
+
+        let (total, actual_sha256) = match spool(response, &spool_path).await {
+            Ok(result) => result,
+            Err(err) => {
+                tracing::error!(
+                    "gdrive archive spool failed for backup {}: {err:#}",
+                    minted.backup_uuid
+                );
+                return ApiResponse::error(format!("reading the archive from drive failed: {err:#}"))
+                    .with_status(StatusCode::BAD_GATEWAY)
+                    .ok();
+            }
+        };
+
+        if verify
+            && let Some(expected) = expected_sha256.as_deref()
+            && !expected.eq_ignore_ascii_case(&actual_sha256)
+        {
+            tracing::error!(
+                backup = %minted.backup_uuid,
+                file = %minted.file_id,
+                expected,
+                actual = %actual_sha256,
+                "gdrive restore checksum mismatch"
+            );
+            return ApiResponse::error(format!(
+                "the archive's SHA-256 does not match the checksum recorded when it was uploaded (expected {expected}, got {actual_sha256})"
+            ))
+            .with_status(StatusCode::BAD_GATEWAY)
+            .ok();
+        }
+
+        let serve_path = if minted.paths.is_empty() {
+            spool_path.clone()
+        } else {
+            let filtered_path = base.with_extension("filtered.tar.gz");
+            let wanted = minted.paths.clone();
+            let input = spool_path.clone();
+            let output = filtered_path.clone();
+            let kept = match tokio::task::spawn_blocking(move || filter_archive(&input, &output, &wanted)).await {
+                Ok(Ok(kept)) => kept,
+                Ok(Err(err)) => {
+                    tracing::error!(
+                        backup = %minted.backup_uuid,
+                        "gdrive selective restore filter failed: {err:#}"
+                    );
+                    return ApiResponse::error("failed to filter the archive for the selected paths")
+                        .with_status(StatusCode::BAD_GATEWAY)
+                        .ok();
+                }
+                Err(err) => {
+                    tracing::error!("gdrive selective restore filter task failed: {err}");
+                    return ApiResponse::error("failed to filter the archive for the selected paths")
+                        .with_status(StatusCode::BAD_GATEWAY)
+                        .ok();
+                }
+            };
+            let _ = tokio::fs::remove_file(&spool_path).await;
+            if kept == 0 {
+                let _ = tokio::fs::remove_file(&filtered_path).await;
+                return ApiResponse::error("none of the selected paths exist in this archive")
+                    .with_status(StatusCode::BAD_REQUEST)
+                    .ok();
+            }
+            filtered_path
+        };
+
+        let file = match tokio::fs::File::open(&serve_path).await {
+            Ok(file) => file,
+            Err(err) => {
+                tracing::error!("gdrive archive reopen failed: {err}");
+                return ApiResponse::error("failed to open the archive")
+                    .with_status(StatusCode::INTERNAL_SERVER_ERROR)
+                    .ok();
+            }
+        };
+        let metadata = tokio::fs::metadata(&serve_path).await.ok();
+        let content_length = metadata.map(|m| m.len());
 
         tracing::info!(
-            "gdrive archive streamed for backup {} (file {})",
+            "gdrive archive streamed for backup {} (file {}, {} bytes, selective={})",
             minted.backup_uuid,
-            minted.file_id
+            minted.file_id,
+            total,
+            !minted.paths.is_empty()
         );
 
-        ApiResponse::new(axum::body::Body::from_stream(response.bytes_stream()))
+        let guard = DeleteOnDrop { path: serve_path };
+        let reader = tokio_util::io::ReaderStream::new(file);
+        let body = futures_util::stream::unfold((reader, guard), |(mut reader, guard)| async move {
+            match reader.next().await {
+                Some(Ok(bytes)) => Some((Ok::<_, std::io::Error>(bytes), (reader, guard))),
+                Some(Err(err)) => Some((Err(err), (reader, guard))),
+                None => None,
+            }
+        });
+
+        ApiResponse::new(axum::body::Body::from_stream(body))
             .with_header("Content-Type", "application/gzip")
             .with_header(
                 "Content-Disposition",
                 "attachment; filename=\"backup.tar.gz\"",
             )
-            .with_optional_header("Content-Length", content_length)
+            .with_optional_header("Content-Length", content_length.map(|n| n.to_string()))
             .ok()
     }
 }

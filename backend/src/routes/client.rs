@@ -36,12 +36,17 @@ mod status {
         /// paused until the user reconnects. Drives the reconnect banner.
         needs_reauth: bool,
         keep_copies: Option<i64>,
+        keep_age_days: Option<i64>,
+        keep_max_gb: Option<i64>,
+        shared_drive_browser: bool,
     }
 
     #[derive(ToSchema, Serialize)]
     struct Response {
         configured: bool,
         connection: Option<ConnectionView>,
+        shared_drive_browser: bool,
+        max_user_gb: i64,
     }
 
     /// Whether the operator has configured Google credentials, and whether *this* user is
@@ -66,6 +71,14 @@ mod status {
             .get_extension_settings::<GDriveSettingsData>("dev.caloptreyx.gdrive")
             .map(|ext| ext.is_configured())
             .unwrap_or(false);
+        let shared_drive_browser = settings
+            .get_extension_settings::<GDriveSettingsData>("dev.caloptreyx.gdrive")
+            .map(|ext| ext.shared_drive_browser)
+            .unwrap_or(false);
+        let max_user_gb = settings
+            .get_extension_settings::<GDriveSettingsData>("dev.caloptreyx.gdrive")
+            .map(|ext| ext.max_user_gb)
+            .unwrap_or(0);
         drop(settings);
 
         let connection = crate::models::GDriveConnection::by_user_uuid(&state.database, user.uuid)
@@ -79,11 +92,16 @@ mod status {
                 last_used_at: connection.last_used_at,
                 needs_reauth: connection.needs_reauth_at.is_some(),
                 keep_copies: connection.keep_copies,
+                keep_age_days: connection.keep_age_days,
+                keep_max_gb: connection.keep_max_gb,
+                shared_drive_browser,
             });
 
         ApiResponse::new_serialized(Response {
             configured,
             connection,
+            shared_drive_browser,
+            max_user_gb,
         })
         .ok()
     }
@@ -184,11 +202,9 @@ mod connect {
         models::user::{GetPermissionManager, GetUser},
         response::{ApiResponse, ApiResponseResult},
     };
-    use tower_cookies::{Cookie, Cookies, cookie::SameSite};
-
     use crate::{
         google,
-        routes::{CALLBACK_PATH, STATE_COOKIE, redirect_uri, state_cache_key},
+        routes::{redirect_uri, state_cache_key, state_cookie_header},
         settings::GDriveSettingsData,
     };
 
@@ -201,7 +217,6 @@ mod connect {
         state: GetState,
         permissions: GetPermissionManager,
         user: GetUser,
-        cookies: Cookies,
     ) -> ApiResponseResult {
         permissions.has_user_permission("gdrive.connect")?;
         // A link made while impersonating would outlive the impersonation: every later
@@ -211,6 +226,7 @@ mod connect {
         let secure;
         let callback;
         let client_id;
+        let scopes;
 
         {
             let settings = state.settings.get().await?;
@@ -232,6 +248,11 @@ mod connect {
 
             client_id = ext.client_id.to_string();
             callback = redirect_uri(&settings.app.url);
+            scopes = if ext.shared_drive_browser {
+                format!("{} {}", google::SCOPES, google::DRIVE_READONLY_SCOPE)
+            } else {
+                google::SCOPES.to_string()
+            };
         }
 
         // Random per-attempt state. The UUID doubles as the cache value, which is how
@@ -243,19 +264,17 @@ mod connect {
             .set(&state_cache_key(&csrf_state), 10 * 60, &user.uuid)
             .await?;
 
-        cookies.add(
-            Cookie::build((STATE_COOKIE, csrf_state.clone()))
-                .http_only(true)
-                .same_site(SameSite::Lax)
-                .secure(secure)
-                .path(CALLBACK_PATH)
-                .max_age(tower_cookies::cookie::time::Duration::minutes(10))
-                .build(),
+        let url = google::authorize_url(
+            &client_id,
+            &callback,
+            &csrf_state,
+            Some(&user.email),
+            &scopes,
         );
 
-        let url = google::authorize_url(&client_id, &callback, &csrf_state, Some(&user.email));
-
-        ApiResponse::new_serialized(Response { url }).ok()
+        ApiResponse::new_serialized(Response { url })
+            .with_header("Set-Cookie", state_cookie_header(&csrf_state, secure))
+            .ok()
     }
 
     #[derive(serde::Serialize, utoipa::ToSchema)]
@@ -305,6 +324,8 @@ mod settings {
     #[derive(ToSchema, Deserialize)]
     pub struct SettingsUpdate {
         pub keep_copies: Option<i64>,
+        pub keep_age_days: Option<i64>,
+        pub keep_max_gb: Option<i64>,
     }
 
     #[derive(ToSchema, Serialize)]
@@ -326,20 +347,30 @@ mod settings {
     ) -> ApiResponseResult {
         permissions.has_user_permission("gdrive.connect")?;
 
-        let _connection = crate::routes::require_connection(&state, user.uuid).await?;
+        let connection = crate::routes::require_connection(&state, user.uuid).await?;
 
-        if let Some(keep) = payload.keep_copies {
-            if keep < 0 {
-                return ApiResponse::error("keep_copies cannot be negative")
+        let keep_copies = payload.keep_copies.or(connection.keep_copies);
+        let keep_age_days = payload.keep_age_days.or(connection.keep_age_days);
+        let keep_max_gb = payload.keep_max_gb.or(connection.keep_max_gb);
+
+        for (name, value) in [
+            ("keep_copies", keep_copies),
+            ("keep_age_days", keep_age_days),
+            ("keep_max_gb", keep_max_gb),
+        ] {
+            if value.is_some_and(|value| value < 0) {
+                return ApiResponse::error(format!("{name} cannot be negative"))
                     .with_status(StatusCode::BAD_REQUEST)
                     .ok();
             }
         }
 
-        crate::models::GDriveConnection::update_keep_copies(
+        crate::models::GDriveConnection::update_retention(
             &state.database,
             user.uuid,
-            payload.keep_copies,
+            keep_copies,
+            keep_age_days,
+            keep_max_gb,
         )
         .await?;
 
@@ -1116,6 +1147,191 @@ mod cancel {
     }
 }
 
+mod shared_drives {
+    use axum::http::StatusCode;
+    use serde::{Deserialize, Serialize};
+    use shared::{
+        GetState,
+        models::user::{GetPermissionManager, GetUser},
+        response::{ApiResponse, ApiResponseResult},
+    };
+    use utoipa::ToSchema;
+
+    use crate::{google, settings, tokens};
+
+    #[derive(ToSchema, Serialize)]
+    pub struct DriveView {
+        id: compact_str::CompactString,
+        name: compact_str::CompactString,
+    }
+
+    #[derive(ToSchema, Serialize)]
+    pub struct ListResponse {
+        shared_drive_browser: bool,
+        scope_granted: bool,
+        drives: Vec<DriveView>,
+    }
+
+    /// List shared drives the linked account can access. Requires the optional
+    /// drive.readonly scope (only requested when the operator enabled the picker) and a
+    /// fresh reconnect after that setting was turned on.
+    #[utoipa::path(get, path = "/shared-drives", responses(
+        (status = OK, body = inline(ListResponse)),
+        (status = FORBIDDEN, body = shared::ApiError),
+        (status = PRECONDITION_FAILED, body = shared::ApiError),
+    ))]
+    pub async fn list(
+        state: GetState,
+        permissions: GetPermissionManager,
+        user: GetUser,
+    ) -> ApiResponseResult {
+        permissions.has_user_permission("gdrive.connect")?;
+        let connection = crate::routes::require_connection(&state, user.uuid).await?;
+        let browser_enabled = settings::current(&state)
+            .await
+            .map(|s| s.shared_drive_browser)
+            .unwrap_or(false);
+        if !browser_enabled {
+            return ApiResponse::error("the shared-drive browser is not enabled by the operator")
+                .with_status(StatusCode::FORBIDDEN)
+                .ok();
+        }
+        let scope_granted = connection
+            .scope
+            .split_whitespace()
+            .any(|scope| scope == google::DRIVE_READONLY_SCOPE);
+        if !scope_granted {
+            return ApiResponse::new_serialized(ListResponse {
+                shared_drive_browser: true,
+                scope_granted: false,
+                drives: Vec::new(),
+            })
+            .ok();
+        }
+
+        let client = tokens::client()?;
+        let access_token = tokens::access_token(&client, &state, &connection).await?;
+        let drives = google::list_shared_drives(&client, &access_token)
+            .await
+            .map_err(|err| {
+                ApiResponse::error(format!("listing shared drives failed: {err}"))
+                    .with_status(StatusCode::PRECONDITION_FAILED)
+            })?;
+
+        ApiResponse::new_serialized(ListResponse {
+            shared_drive_browser: true,
+            scope_granted: true,
+            drives: drives
+                .into_iter()
+                .map(|drive| DriveView {
+                    id: drive.id,
+                    name: drive.name,
+                })
+                .collect(),
+        })
+        .ok()
+    }
+
+    #[derive(ToSchema, Deserialize)]
+    pub struct UsePayload {
+        /// `None` chooses the user's My Drive root; otherwise a shared drive id.
+        drive_id: Option<String>,
+    }
+
+    #[derive(ToSchema, Serialize)]
+    pub struct UseResponse {
+        folder_id: compact_str::CompactString,
+        folder_name: compact_str::CompactString,
+    }
+
+    /// Point the connection's backup root at a reusable backup folder under a chosen
+    /// shared drive (or back under My Drive). The folder is created on first use and
+    /// reused afterwards.
+    #[utoipa::path(post, path = "/shared-drives/use", request_body = inline(UsePayload), responses(
+        (status = OK, body = inline(UseResponse)),
+        (status = BAD_REQUEST, body = shared::ApiError),
+        (status = FORBIDDEN, body = shared::ApiError),
+        (status = PRECONDITION_FAILED, body = shared::ApiError),
+    ))]
+    pub async fn use_drive(
+        state: GetState,
+        permissions: GetPermissionManager,
+        user: GetUser,
+        shared::Payload(payload): shared::Payload<UsePayload>,
+    ) -> ApiResponseResult {
+        permissions.has_user_permission("gdrive.connect")?;
+        permissions.deny_while_impersonating()?;
+        let connection = crate::routes::require_connection(&state, user.uuid).await?;
+        let ext = settings::current(&state).await?;
+        let folder_name = ext.folder_name.to_string();
+
+        let client = tokens::client()?;
+        let access_token = tokens::access_token(&client, &state, &connection).await?;
+
+        let parent = if let Some(drive_id) = payload.drive_id.as_deref() {
+            if !ext.shared_drive_browser {
+                return ApiResponse::error("the shared-drive browser is not enabled")
+                    .with_status(StatusCode::FORBIDDEN)
+                    .ok();
+            }
+            if !connection
+                .scope
+                .split_whitespace()
+                .any(|scope| scope == google::DRIVE_READONLY_SCOPE)
+            {
+                return ApiResponse::error(
+                    "reconnect Google Drive to grant the shared-drive browser access",
+                )
+                .with_status(StatusCode::PRECONDITION_FAILED)
+                .ok();
+            }
+            let drives = google::list_shared_drives(&client, &access_token)
+                .await
+                .map_err(|err| {
+                    ApiResponse::error(format!("listing shared drives failed: {err}"))
+                        .with_status(StatusCode::PRECONDITION_FAILED)
+                })?;
+            if !drives.iter().any(|drive| drive.id.as_str() == drive_id) {
+                return ApiResponse::error("shared drive not found")
+                    .with_status(StatusCode::NOT_FOUND)
+                    .ok();
+            }
+            Some(drive_id.to_string())
+        } else {
+            None
+        };
+
+        let folder_id = if let Some(parent_id) = parent.as_deref() {
+            match google::find_folder(&client, &access_token, parent_id, &folder_name).await? {
+                Some(existing) => existing,
+                None => google::create_folder(
+                    &client,
+                    &access_token,
+                    &folder_name,
+                    Some(parent_id),
+                )
+                .await?,
+            }
+        } else {
+            google::create_folder(&client, &access_token, &folder_name, None).await?
+        };
+
+        crate::models::GDriveConnection::update_folder(
+            &state.database,
+            user.uuid,
+            &folder_id,
+            &folder_name,
+        )
+        .await?;
+
+        ApiResponse::new_serialized(UseResponse {
+            folder_id,
+            folder_name: folder_name.into(),
+        })
+        .ok()
+    }
+}
+
 /// Each leaf declares its own path and is registered flat here - unlike core, where a
 /// leaf answers `/` and its parent file nests the segment. Flat is equivalent and keeps
 /// the single-purpose modules from each needing a four-line `router()` shim.
@@ -1128,6 +1344,7 @@ mod restore {
         models::{
             server::{Server, ServerStatus},
             server_backup::{ServerBackup, ServerBackupEvent, ServerBackupKind},
+            server_database_instance::{ServerDatabaseInstance, ServerDatabaseInstanceStatus},
             user::{GetPermissionManager, GetUser},
         },
         prelude::*,
@@ -1139,7 +1356,8 @@ mod restore {
     use crate::{
         google,
         models::{
-            GDriveRestoreToken, drive_file_for_backup, import_drive_backup, resurrect_backup,
+            GDriveRestoreToken, backup_uuid_for_drive_file, drive_file_for_backup,
+            import_drive_backup, resurrect_backup,
         },
         tokens,
     };
@@ -1170,6 +1388,18 @@ mod restore {
         #[garde(skip)]
         #[serde(default)]
         restore_startup: bool,
+
+        /// For database-instance backups: which database instance on the target server
+        /// receives the dump.
+        #[garde(skip)]
+        #[serde(default)]
+        database_instance_uuid: Option<uuid::Uuid>,
+
+        /// Optional archive-relative paths for a selective file restore. Empty restores
+        /// the whole archive.
+        #[garde(skip)]
+        #[serde(default)]
+        paths: Vec<String>,
     }
 
     #[derive(ToSchema, Serialize)]
@@ -1245,92 +1475,157 @@ mod restore {
         let server_permissions = permissions.for_server(&server);
         server_permissions.has_server_permission("backups.restore")?;
         server_permissions.has_server_permission("gdrive.restore")?;
+        if data.database_instance_uuid.is_some() {
+            server_permissions.has_server_permission("database-instances.read")?;
+        }
 
         let connection = crate::routes::require_connection(&state, user.uuid).await?;
         let client = tokens::client()?;
         let access_token = tokens::access_token(&client, &state, &connection).await?;
 
+        // Sanitise selective paths before they ever reach the archive filter.
+        let paths: Vec<String> = data
+            .paths
+            .iter()
+            .map(|path| path.trim().replace('\\', "/"))
+            .map(|path| path.trim_start_matches("./").trim_start_matches('/').to_string())
+            .filter(|path| !path.is_empty())
+            .collect();
+        if paths.iter().any(|path| {
+            path.split('/').any(|component| component == "..")
+        }) {
+            return ApiResponse::error("restore paths cannot contain `..`")
+                .with_status(StatusCode::BAD_REQUEST)
+                .ok();
+        }
+
         // Resolve both halves while the session is still on the stack. The file-id path
         // re-verifies everything before believing it - untrashed, not a folder, inside
         // *this* caller's backup tree (the chain walk the delete route uses, because
         // `drive.file` only narrows to files one shared OAuth client created), stamped
-        // for *this* server, and tagged with a backup at all.
-        let (backup_uuid, file_id, props) = if let Some(backup_uuid) = data.backup_uuid {
-            let file_id =
-                match drive_file_for_backup(&state.database, backup_uuid, user.uuid).await? {
-                    Some(file_id) => file_id,
-                    None => {
-                        return ApiResponse::error("no google drive copy of this backup")
+        // for a server, and tagged with a backup at all.
+        let (source_server_uuid, backup_uuid, file_id, props, source_backup) =
+            if let Some(backup_uuid) = data.backup_uuid {
+                let file_id =
+                    match drive_file_for_backup(&state.database, backup_uuid, user.uuid).await? {
+                        Some(file_id) => file_id,
+                        None => {
+                            return ApiResponse::error("no google drive copy of this backup")
+                                .with_status(StatusCode::PRECONDITION_FAILED)
+                                .ok();
+                        }
+                    };
+                let source_backup = ServerBackup::by_uuid(&state.database, backup_uuid).await?;
+                let source_server_uuid =
+                    source_backup.server.as_ref().map(|server| server.uuid);
+
+                (
+                    source_server_uuid,
+                    backup_uuid,
+                    file_id,
+                    None,
+                    Some(source_backup),
+                )
+            } else {
+                let requested = data.file_id.as_deref().expect("checked above");
+
+                let props = match google::file_props(&client, &access_token, requested).await {
+                    Ok(props) => props,
+                    Err(err) => {
+                        return ApiResponse::error(format!("google drive request failed: {err}"))
                             .with_status(StatusCode::PRECONDITION_FAILED)
                             .ok();
                     }
                 };
 
-            (backup_uuid, file_id, None)
-        } else {
-            let requested = data.file_id.as_deref().expect("checked above");
-
-            let props = match google::file_props(&client, &access_token, requested).await {
-                Ok(props) => props,
-                Err(err) => {
-                    return ApiResponse::error(format!("google drive request failed: {err}"))
+                if props.trashed.unwrap_or(false) {
+                    return ApiResponse::error("that file is in the Drive trash")
                         .with_status(StatusCode::PRECONDITION_FAILED)
                         .ok();
                 }
-            };
+                if props.mime_type.as_deref() == Some(super::files::FOLDER_MIME) {
+                    return ApiResponse::error(
+                        "folders cannot be restored - restore a file from inside them",
+                    )
+                    .with_status(StatusCode::BAD_REQUEST)
+                    .ok();
+                }
 
-            if props.trashed.unwrap_or(false) {
-                return ApiResponse::error("that file is in the Drive trash")
+                let inside = super::files::within_backup_tree(
+                    &client,
+                    &access_token,
+                    &props.id,
+                    &connection.folder_id,
+                )
+                .await
+                .map_err(|err| {
+                    ApiResponse::error(format!("google drive request failed: {err}"))
+                        .with_status(StatusCode::PRECONDITION_FAILED)
+                })?;
+
+                if !inside {
+                    return ApiResponse::error("that file is not in your backup folder")
+                        .with_status(StatusCode::NOT_FOUND)
+                        .ok();
+                }
+
+                let Some((file_server_uuid, backup_uuid)) =
+                    google::backup_identity(props.app_properties.as_ref())
+                else {
+                    return ApiResponse::error(
+                        "that file carries no backup identity - only files pushed by this extension can be restored",
+                    )
                     .with_status(StatusCode::PRECONDITION_FAILED)
                     .ok();
-            }
-            if props.mime_type.as_deref() == Some(super::files::FOLDER_MIME) {
-                return ApiResponse::error(
-                    "folders cannot be restored - restore a file from inside them",
-                )
-                .with_status(StatusCode::BAD_REQUEST)
-                .ok();
-            }
+                };
 
-            let inside = super::files::within_backup_tree(
-                &client,
-                &access_token,
-                &props.id,
-                &connection.folder_id,
-            )
-            .await
-            .map_err(|err| {
-                ApiResponse::error(format!("google drive request failed: {err}"))
-                    .with_status(StatusCode::PRECONDITION_FAILED)
-            })?;
-
-            if !inside {
-                return ApiResponse::error("that file is not in your backup folder")
-                    .with_status(StatusCode::NOT_FOUND)
-                    .ok();
-            }
-
-            let Some((file_server_uuid, backup_uuid)) =
-                google::backup_identity(props.app_properties.as_ref())
-            else {
-                return ApiResponse::error(
-                    "that file carries no backup identity - only files pushed by this extension can be restored",
-                )
-                .with_status(StatusCode::PRECONDITION_FAILED)
-                .ok();
+                let file_id = props.id.clone();
+                (Some(file_server_uuid), backup_uuid, file_id, Some(props), None)
             };
-
-            if file_server_uuid != server.uuid {
-                return ApiResponse::error("that file belongs to a different server")
-                    .with_status(StatusCode::NOT_FOUND)
-                    .ok();
-            }
-
-            let file_id = props.id.clone();
-            (backup_uuid, file_id, Some(props))
-        };
 
         let server_uuid = server.uuid;
+        let source_server_uuid = source_server_uuid.unwrap_or(server_uuid);
+        let is_clone = source_server_uuid != server_uuid;
+
+        // Restoring onto a different server needs a backup row owned by the target server;
+        // the source row stays untouched. Reuse an earlier clone row for the same Drive
+        // file when one exists, otherwise mint a fresh uuid for the target row.
+        let restore_backup_uuid = if is_clone {
+            backup_uuid_for_drive_file(&state.database, server_uuid, &file_id)
+                .await?
+                .unwrap_or_else(uuid::Uuid::new_v4)
+        } else {
+            backup_uuid
+        };
+
+        let import_kind = source_backup
+            .as_ref()
+            .map(|backup| match backup.kind {
+                ServerBackupKind::Server => "server",
+                ServerBackupKind::DatabaseInstance => "database_instance",
+            })
+            .or_else(|| {
+                props
+                    .as_ref()
+                    .and_then(|props| props.app_properties.as_ref())
+                    .and_then(|props| props.get(google::KIND_PROPERTY))
+                    .map(|kind| kind.as_str())
+            })
+            .unwrap_or("server")
+            .to_string();
+        let import_database_type = source_backup
+            .as_ref()
+            .and_then(|backup| backup.database_type.as_ref())
+            .and_then(|value| serde_json::to_value(value).ok())
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .or_else(|| {
+                props
+                    .as_ref()
+                    .and_then(|props| props.app_properties.as_ref())
+                    .and_then(|props| props.get(google::DATABASE_TYPE_PROPERTY))
+                    .map(|value| value.to_string())
+            });
+
         // The import below books the Drive copy against the caller's own push history.
         let user_uuid = user.uuid;
 
@@ -1339,10 +1634,13 @@ mod restore {
             // Resolved before the status claim: every gate here is a plain read, so a
             // refused restore never touches the server's status at all. The claim below
             // only happens once nothing can refuse anymore.
-            let backup =
-                match ServerBackup::by_server_uuid_uuid(&state.database, server_uuid, backup_uuid)
-                    .await?
-                {
+            let backup = match ServerBackup::by_server_uuid_uuid(
+                &state.database,
+                server_uuid,
+                restore_backup_uuid,
+            )
+            .await?
+            {
                     Some(existing) => {
                         if existing.deleting.is_some() {
                             return ApiResponse::error("backup is being deleted")
@@ -1354,10 +1652,11 @@ mod restore {
                             // The Drive copy outlived the panel's deletion - which is what
                             // an off-site copy is for. Bring the row back rather than 404
                             // the one archive that survived.
-                            resurrect_backup(&state.database, server_uuid, backup_uuid).await?;
+                            resurrect_backup(&state.database, server_uuid, restore_backup_uuid)
+                                .await?;
                             tracing::info!(
                                 server = %server_uuid,
-                                backup = %backup_uuid,
+                                backup = %restore_backup_uuid,
                                 "gdrive restore resurrected a deleted backup row"
                             );
                         }
@@ -1378,16 +1677,18 @@ mod restore {
                             user_uuid,
                             server_uuid,
                             server.node.uuid,
-                            backup_uuid,
+                            restore_backup_uuid,
                             &file_id,
                             &props.name,
                             props.size.unwrap_or(0).max(0),
+                            &import_kind,
+                            import_database_type.as_deref(),
                         )
                         .await?;
 
                         tracing::info!(
                             server = %server_uuid,
-                            backup = %backup_uuid,
+                            backup = %restore_backup_uuid,
                             file = %file_id,
                             "gdrive restore registered a drive-only archive as a backup row"
                         );
@@ -1406,12 +1707,178 @@ mod restore {
                     .with_status(StatusCode::PRECONDITION_FAILED)
                     .ok();
             }
-            if backup.kind != ServerBackupKind::Server {
-                return ApiResponse::error(
-                    "database backups cannot be restored from Google Drive yet",
+            if backup.kind == ServerBackupKind::DatabaseInstance {
+                let Some(database_instance_uuid) = data.database_instance_uuid else {
+                    return ApiResponse::error(
+                        "a database instance must be selected to restore a database backup",
+                    )
+                    .with_status(StatusCode::BAD_REQUEST)
+                    .ok();
+                };
+
+                let database_instance = match ServerDatabaseInstance::by_server_uuid_uuid(
+                    &state.database,
+                    server_uuid,
+                    database_instance_uuid,
                 )
-                .with_status(StatusCode::PRECONDITION_FAILED)
-                .ok();
+                .await?
+                {
+                    Some(database_instance) => database_instance,
+                    None => {
+                        return ApiResponse::error("database instance not found")
+                            .with_status(StatusCode::NOT_FOUND)
+                            .ok();
+                    }
+                };
+
+                if database_instance.database_agent_host.maintenance_enabled {
+                    return ApiResponse::error(
+                        "cannot restore backup while database agent host is in maintenance mode",
+                    )
+                    .with_status(StatusCode::EXPECTATION_FAILED)
+                    .ok();
+                }
+
+                if backup.database_type != Some(database_instance.r#type) {
+                    return ApiResponse::error(
+                        "backup was taken from a different database engine",
+                    )
+                    .with_status(StatusCode::EXPECTATION_FAILED)
+                    .ok();
+                }
+
+                let utilization = match database_instance
+                    .database_agent_host
+                    .api_client(&state.database)
+                    .await?
+                    .get_instances_instance_utilization(database_instance.uuid)
+                    .await
+                {
+                    Ok(utilization) => utilization,
+                    Err(db_agent_api::client::ApiHttpError::Http(
+                        status @ (StatusCode::NOT_FOUND
+                        | StatusCode::BAD_REQUEST
+                        | StatusCode::CONFLICT
+                        | StatusCode::EXPECTATION_FAILED),
+                        err,
+                    )) => {
+                        return ApiResponse::new_serialized(
+                            shared::ApiError::new_database_agent_value(err),
+                        )
+                        .with_status(status)
+                        .ok();
+                    }
+                    Err(err) => return Err(err.into()),
+                };
+
+                if !matches!(
+                    utilization.utilization.state,
+                    db_agent_api::ContainerState::Running
+                ) {
+                    return ApiResponse::error(
+                        "database instance must be running to restore a backup",
+                    )
+                    .with_status(StatusCode::EXPECTATION_FAILED)
+                    .ok();
+                }
+
+                if !ServerDatabaseInstance::try_set_status_by_uuid(
+                    state.database.write(),
+                    database_instance.uuid,
+                    None,
+                    Some(ServerDatabaseInstanceStatus::RestoringBackup),
+                )
+                .await?
+                {
+                    return ApiResponse::error(
+                        "a backup is already being restored into the database instance",
+                    )
+                    .with_status(StatusCode::CONFLICT)
+                    .ok();
+                }
+
+                let settings = state.settings.get().await?;
+                let app_url = settings.app.url.clone();
+                drop(settings);
+
+                let minted = GDriveRestoreToken::mint(
+                    &state.database,
+                    user.uuid,
+                    restore_backup_uuid,
+                    server_uuid,
+                    &file_id,
+                    &paths,
+                )
+                .await?;
+                let archive_url = crate::routes::restore_archive_url(&app_url, minted.token);
+
+                let wings = async {
+                    crate::routes::server_node(&state, &server)
+                        .await?
+                        .api_client(&state.database)
+                        .await?
+                        .post_servers_server_database_backup_backup_restore(
+                            server_uuid,
+                            restore_backup_uuid,
+                            &wings_api::servers_server_database_backup_backup_restore::post::RequestBody {
+                                adapter: BackupAdapter::S3,
+                                database_instance: database_instance.uuid,
+                                download_url: Some(archive_url.as_str().into()),
+                                request_uuid: None,
+                            },
+                        )
+                        .await?;
+                    anyhow::Ok(())
+                }
+                .await;
+
+                if let Err(err) = wings {
+                    if let Err(discard) =
+                        GDriveRestoreToken::discard(&state.database, minted.token).await
+                    {
+                        tracing::warn!("gdrive restore token cleanup failed: {discard}");
+                    }
+                    if let Err(clear) = ServerDatabaseInstance::try_set_status_by_uuid(
+                        state.database.write(),
+                        database_instance.uuid,
+                        Some(ServerDatabaseInstanceStatus::RestoringBackup),
+                        None,
+                    )
+                    .await
+                    {
+                        tracing::error!(
+                            database_instance = %database_instance.uuid,
+                            "failed to clear database instance restore status: {clear:#}"
+                        );
+                    }
+                    tracing::error!(
+                        server = %server_uuid,
+                        backup = %restore_backup_uuid,
+                        "gdrive database restore rejected by the node: {err:#}"
+                    );
+                    return ApiResponse::error("failed to restore backup")
+                        .with_status(StatusCode::INTERNAL_SERVER_ERROR)
+                        .ok();
+                }
+
+                ServerBackup::get_event_emitter().emit(
+                    (*state).clone(),
+                    ServerBackupEvent::RestoreStarted {
+                        backup: Box::new(backup),
+                        server: Box::new(server),
+                    },
+                );
+
+                tracing::info!(
+                    server = %server_uuid,
+                    backup = %restore_backup_uuid,
+                    database_instance = %database_instance.uuid,
+                    user = %user.uuid,
+                    file = %file_id,
+                    "gdrive database restore started"
+                );
+
+                return ApiResponse::new_serialized(Response { restored: true }).ok();
             }
 
             // --- Core's status handshake ------------------------------------------
@@ -1460,24 +1927,23 @@ mod restore {
             let minted = GDriveRestoreToken::mint(
                 &state.database,
                 user.uuid,
-                backup_uuid,
+                restore_backup_uuid,
                 server_uuid,
                 &file_id,
+                &paths,
             )
             .await?;
             let archive_url = crate::routes::restore_archive_url(&app_url, minted.token);
 
             // --- Wings ------------------------------------------------------------
             let wings = async {
-                server
-                    .node
-                    .fetch_cached(&state.database)
+                crate::routes::server_node(&state, &server)
                     .await?
                     .api_client(&state.database)
                     .await?
                     .post_servers_server_backup_backup_restore(
                         server_uuid,
-                        backup_uuid,
+                        restore_backup_uuid,
                         &wings_api::servers_server_backup_backup_restore::post::RequestBody {
                             adapter: BackupAdapter::S3,
                             truncate_directory: data.truncate_directory,
@@ -1499,7 +1965,7 @@ mod restore {
                 transaction.rollback().await?;
                 tracing::error!(
                     server = %server_uuid,
-                    backup = %backup_uuid,
+                    backup = %restore_backup_uuid,
                     "gdrive restore rejected by the node: {err:#}"
                 );
 
@@ -1520,12 +1986,12 @@ mod restore {
             Server::invalidate_cached(&state.database, server_uuid).await;
 
             tracing::info!(
-                server = %server_uuid,
-                backup = %backup_uuid,
-                user = %user.uuid,
-                file = %file_id,
-                truncate = data.truncate_directory,
-                "gdrive restore started"
+                    server = %server_uuid,
+                    backup = %restore_backup_uuid,
+                    user = %user.uuid,
+                    file = %file_id,
+                    truncate = data.truncate_directory,
+                    "gdrive restore started"
             );
 
             ApiResponse::new_serialized(Response { restored: true }).ok()
@@ -1549,5 +2015,7 @@ pub fn router(state: &shared::State) -> OpenApiRouter<shared::State> {
         .routes(routes!(push::route))
         .routes(routes!(restore::route))
         .routes(routes!(cancel::route))
+        .routes(routes!(shared_drives::list))
+        .routes(routes!(shared_drives::use_drive))
         .with_state(state.clone())
 }

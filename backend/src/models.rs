@@ -10,7 +10,7 @@ use compact_str::CompactString;
 use shared::prelude::*;
 use sqlx::Row;
 
-pub const CONNECTION_COLUMNS: &str = "user_uuid, account_email, folder_id, folder_name, refresh_token, scope, connected_at, last_used_at, needs_reauth_at, keep_copies";
+pub const CONNECTION_COLUMNS: &str = "user_uuid, account_email, folder_id, folder_name, refresh_token, scope, connected_at, last_used_at, needs_reauth_at, keep_copies, keep_age_days, keep_max_gb";
 
 #[derive(Clone, Debug)]
 pub struct GDriveConnection {
@@ -34,6 +34,10 @@ pub struct GDriveConnection {
     /// User-level limit for how many backup copies to retain in Drive per server.
     /// `None` inherits from admin setting, `Some(0)` means keep all, `Some(N)` means keep N.
     pub keep_copies: Option<i64>,
+    /// User-level age limit in days; None inherits admin, Some(0) = no age limit.
+    pub keep_age_days: Option<i64>,
+    /// User-level size limit per server in GiB; None inherits admin, Some(0) = no size limit.
+    pub keep_max_gb: Option<i64>,
 }
 
 impl GDriveConnection {
@@ -49,6 +53,8 @@ impl GDriveConnection {
             last_used_at: row.try_get("last_used_at")?,
             needs_reauth_at: row.try_get("needs_reauth_at")?,
             keep_copies: row.try_get("keep_copies").ok().flatten(),
+            keep_age_days: row.try_get("keep_age_days").ok().flatten(),
+            keep_max_gb: row.try_get("keep_max_gb").ok().flatten(),
         })
     }
 
@@ -178,17 +184,44 @@ impl GDriveConnection {
         Ok(())
     }
 
-    /// Update user-level retention limit (keep_copies).
-    pub async fn update_keep_copies(
+    pub async fn update_retention(
         database: &shared::database::Database,
         user_uuid: uuid::Uuid,
         keep_copies: Option<i64>,
+        keep_age_days: Option<i64>,
+        keep_max_gb: Option<i64>,
     ) -> Result<(), shared::database::DatabaseError> {
-        sqlx::query("UPDATE gdrive_connections SET keep_copies = $2 WHERE user_uuid = $1")
-            .bind(user_uuid)
-            .bind(keep_copies)
-            .execute(database.write())
-            .await?;
+        sqlx::query(
+            "UPDATE gdrive_connections
+                SET keep_copies = $2, keep_age_days = $3, keep_max_gb = $4
+              WHERE user_uuid = $1",
+        )
+        .bind(user_uuid)
+        .bind(keep_copies)
+        .bind(keep_age_days)
+        .bind(keep_max_gb)
+        .execute(database.write())
+        .await?;
+
+        Ok(())
+    }
+
+    /// Point an existing connection at a different backup root folder (used when the
+    /// shared-drive picker chooses a shared drive root).
+    pub async fn update_folder(
+        database: &shared::database::Database,
+        user_uuid: uuid::Uuid,
+        folder_id: &str,
+        folder_name: &str,
+    ) -> Result<(), shared::database::DatabaseError> {
+        sqlx::query(
+            "UPDATE gdrive_connections SET folder_id = $2, folder_name = $3 WHERE user_uuid = $1",
+        )
+        .bind(user_uuid)
+        .bind(folder_id)
+        .bind(folder_name)
+        .execute(database.write())
+        .await?;
 
         Ok(())
     }
@@ -917,6 +950,24 @@ pub async fn drive_file_for_backup(
 /// reconcile sweep the archive is *already in Drive*: without it the sweep would see a
 /// finished backup with no push, queue it, and fail every attempt (there is no backup
 /// configuration to download from), forever.
+pub async fn backup_uuid_for_drive_file(
+    database: &shared::database::Database,
+    server_uuid: uuid::Uuid,
+    drive_file_id: &str,
+) -> Result<Option<uuid::Uuid>, shared::database::DatabaseError> {
+    sqlx::query_scalar(
+        "SELECT uuid FROM server_backups
+          WHERE server_uuid = $1 AND upload_path = $2 AND deleted IS NULL
+          ORDER BY created DESC
+          LIMIT 1",
+    )
+    .bind(server_uuid)
+    .bind(drive_file_id)
+    .fetch_optional(database.read())
+    .await
+    .map_err(shared::database::DatabaseError::from)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn import_drive_backup(
     database: &shared::database::Database,
@@ -927,17 +978,23 @@ pub async fn import_drive_backup(
     drive_file_id: &str,
     name: &str,
     bytes: i64,
+    kind: &str,
+    database_type: Option<&str>,
 ) -> Result<shared::models::server_backup::ServerBackup, shared::database::DatabaseError> {
     use shared::prelude::*;
 
     let mut transaction = database.write().begin().await?;
 
+    let kind_sql = kind.to_ascii_uppercase();
+    let database_type_sql = database_type.map(|value| value.to_ascii_uppercase());
+
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         r#"
         INSERT INTO server_backups
             (uuid, server_uuid, node_uuid, backup_configuration_uuid, name,
-             ignored_files, checksum, successful, bytes, disk, upload_path, completed, kind)
-        VALUES ($1, $2, $3, NULL, $4, '{{}}', 'sha1:unknown', true, $5, 'LOCAL', $6, NOW(), 'SERVER')
+             ignored_files, checksum, successful, bytes, disk, upload_path, completed, kind, database_type)
+        VALUES ($1, $2, $3, NULL, $4, '{{}}', 'sha1:unknown', true, $5, 'LOCAL', $6, NOW(),
+                CAST($7 AS server_backup_kind), CAST($8 AS database_agent_type))
         RETURNING {}
         "#,
         shared::models::server_backup::ServerBackup::columns_sql(None)
@@ -948,6 +1005,8 @@ pub async fn import_drive_backup(
     .bind(name)
     .bind(bytes)
     .bind(drive_file_id)
+    .bind(kind_sql)
+    .bind(database_type_sql)
     .fetch_one(&mut *transaction)
     .await?;
 
@@ -995,7 +1054,7 @@ pub async fn resurrect_backup(
     Ok(())
 }
 
-pub const RESTORE_TOKEN_COLUMNS: &str = "token, user_uuid, backup_uuid, file_id";
+pub const RESTORE_TOKEN_COLUMNS: &str = "token, user_uuid, backup_uuid, file_id, paths";
 
 /// A short-lived, single-use capability letting Wings fetch one archive through the
 /// panel - the unauthenticated half of restore.
@@ -1012,6 +1071,8 @@ pub struct GDriveRestoreToken {
     pub user_uuid: uuid::Uuid,
     pub backup_uuid: uuid::Uuid,
     pub file_id: CompactString,
+    /// Optional archive-relative paths for a selective restore. Empty = whole archive.
+    pub paths: Vec<String>,
 }
 
 impl GDriveRestoreToken {
@@ -1021,6 +1082,9 @@ impl GDriveRestoreToken {
             user_uuid: row.try_get("user_uuid")?,
             backup_uuid: row.try_get("backup_uuid")?,
             file_id: row.try_get::<String, _>("file_id")?.into(),
+            paths: row
+                .try_get::<Option<Vec<String>>, _>("paths")?
+                .unwrap_or_default(),
         })
     }
 
@@ -1035,15 +1099,17 @@ impl GDriveRestoreToken {
         backup_uuid: uuid::Uuid,
         server_uuid: uuid::Uuid,
         file_id: &str,
+        paths: &[String],
     ) -> Result<Self, shared::database::DatabaseError> {
         sqlx::query("DELETE FROM gdrive_restore_tokens WHERE expires_at < now()")
             .execute(database.write())
             .await?;
 
+        let stored_paths = (!paths.is_empty()).then_some(paths);
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO gdrive_restore_tokens
-                (token, user_uuid, backup_uuid, server_uuid, file_id, expires_at)
-             VALUES ($1, $2, $3, $4, $5, now() + interval '15 minutes')
+                (token, user_uuid, backup_uuid, server_uuid, file_id, paths, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, now() + interval '15 minutes')
              RETURNING {RESTORE_TOKEN_COLUMNS}",
         )))
         .bind(uuid::Uuid::new_v4())
@@ -1051,6 +1117,7 @@ impl GDriveRestoreToken {
         .bind(backup_uuid)
         .bind(server_uuid)
         .bind(file_id)
+        .bind(stored_paths)
         .fetch_one(database.write())
         .await?;
 

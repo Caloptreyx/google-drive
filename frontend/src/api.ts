@@ -20,9 +20,11 @@ import {
   gdriveQueuedSchema,
   gdriveRestoredSchema,
   gdriveSavedSchema,
+  gdriveSharedDrivesSchema,
   gdriveStatsSchema,
   gdriveStatusSchema,
   gdriveUnlinkedSchema,
+  gdriveUseDriveSchema,
 } from './schemas.ts';
 
 /** Page size for both server-paged tables; core's default and small enough to stay quick. */
@@ -44,6 +46,10 @@ const restoreRequestSchema = z.object({
   /** Exactly one of these two: which entry point the click came from. */
   backupUuid: z.string().optional(),
   fileId: z.string().optional(),
+  truncateDirectory: z.boolean().optional(),
+  restoreStartup: z.boolean().optional(),
+  databaseInstanceUuid: z.string().optional(),
+  paths: z.array(z.string()).optional(),
 });
 
 export async function getStatus() {
@@ -149,10 +155,30 @@ export async function pushBackup(serverUuid: string, backupUuid: string) {
  * status and tells the node to fetch the archive. This call returns once the node has
  * *accepted* - the server's status then runs through "restoring" in core's own UI.
  */
-export async function restoreFromDrive(payload: { serverUuid: string; backupUuid?: string; fileId?: string }) {
+export async function restoreFromDrive(payload: {
+  serverUuid: string;
+  backupUuid?: string;
+  fileId?: string;
+  truncateDirectory?: boolean;
+  restoreStartup?: boolean;
+  databaseInstanceUuid?: string;
+  paths?: string[];
+}) {
   const { data } = await axiosInstance.post(`${BASE}/restore`, serializeForApi(restoreRequestSchema, payload));
 
   return parseFromApi(gdriveRestoredSchema, data);
+}
+
+export async function listSharedDrives() {
+  const { data } = await axiosInstance.get(`${BASE}/shared-drives`);
+
+  return parseFromApi(gdriveSharedDrivesSchema, data);
+}
+
+export async function useSharedDrive(driveId: string | null) {
+  const { data } = await axiosInstance.post(`${BASE}/shared-drives/use`, { driveId });
+
+  return parseFromApi(gdriveUseDriveSchema, data);
 }
 
 export async function getAdminSettings(): Promise<GDriveAdminSettings> {
@@ -178,7 +204,11 @@ export async function testCredentials(): Promise<GDriveProbe> {
   return parseFromApi(gdriveProbeSchema, data);
 }
 
-export async function saveUserSettings(settings: { keepCopies: number | null }) {
+export async function saveUserSettings(settings: {
+  keepCopies: number | null;
+  keepAgeDays: number | null;
+  keepMaxGb: number | null;
+}) {
   const { data } = await axiosInstance.put(`${BASE}/settings`, settings);
 
   return data;

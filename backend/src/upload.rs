@@ -26,6 +26,7 @@ use shared::{
     models::{ByUuid, server_backup::ServerBackup},
 };
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use sha2::{Digest, Sha256};
 
 use crate::{
     google::{self, UploadStatus},
@@ -95,8 +96,21 @@ pub async fn run(state: State) -> Result<(), anyhow::Error> {
 /// wants extra database work anyway.
 const SWEEP_EVERY: u64 = 12;
 
+/// Heuristic used to keep the push loop from claiming work outside the operator's UTC
+/// upload window. A malformed or empty window allows pushes (fail open).
+async fn within_push_window(state: &State) -> Result<bool, anyhow::Error> {
+    let settings = settings::current(state).await?;
+    Ok(settings::push_window_allows(
+        &settings.push_window,
+        chrono::Utc::now(),
+    ))
+}
+
 /// Claims and works a batch of pushes. Returns whether any individual push failed.
 async fn tick(state: &State) -> Result<bool, anyhow::Error> {
+    if !within_push_window(state).await? {
+        return Ok(false);
+    }
     let mut any_failed = false;
 
     for _ in 0..BATCH {
@@ -272,16 +286,25 @@ async fn push_backup(state: &State, push: &GDrivePush) -> Result<PushOutcome, an
         .await?;
     let node = backup.node.fetch_cached(&state.database).await?;
 
-    let source_url = backup
-        .download_url(
-            state,
-            None,
-            &server.owner,
-            None,
-            &node,
-            wings_api::StreamableArchiveFormat::TarGz,
-        )
-        .await?;
+    #[cfg(panel_1_3_plus)]
+    let download = backup.download_url(
+        state,
+        None,
+        Some(server.owner.uuid),
+        None,
+        &node,
+        wings_api::StreamableArchiveFormat::TarGz,
+    );
+    #[cfg(not(panel_1_3_plus))]
+    let download = backup.download_url(
+        state,
+        None,
+        &server.owner,
+        None,
+        &node,
+        wings_api::StreamableArchiveFormat::TarGz,
+    );
+    let source_url = download.await?;
     let source_url = rebase_onto_node(&source_url, &node);
 
     let (final_path, part_path) = staging_paths(push);
@@ -290,9 +313,19 @@ async fn push_backup(state: &State, push: &GDrivePush) -> Result<PushOutcome, an
     if !GDrivePush::exists(&state.database, push.backup_uuid, push.user_uuid).await? {
         bail!("the upload was cancelled");
     }
-    let total = stage(&source_url, &final_path, &part_path)
+    let staged = stage(&source_url, &final_path, &part_path)
         .await
         .context("staging the backup archive for upload")?;
+    let total = staged.total;
+    let kind = match backup.kind {
+        shared::models::server_backup::ServerBackupKind::Server => "server",
+        shared::models::server_backup::ServerBackupKind::DatabaseInstance => "database_instance",
+    };
+    let database_type = backup
+        .database_type
+        .as_ref()
+        .and_then(|value| serde_json::to_value(value).ok())
+        .and_then(|value| value.as_str().map(str::to_owned));
 
     let file_name = drive_file_name(&server.name, &backup.name);
 
@@ -338,6 +371,9 @@ async fn push_backup(state: &State, push: &GDrivePush) -> Result<PushOutcome, an
                             &destination_folder,
                             total,
                             server.uuid,
+                            &staged.sha256,
+                            kind,
+                            database_type.as_deref(),
                         )
                         .await?,
                         0,
@@ -358,6 +394,9 @@ async fn push_backup(state: &State, push: &GDrivePush) -> Result<PushOutcome, an
                             &destination_folder,
                             total,
                             server.uuid,
+                            &staged.sha256,
+                            kind,
+                            database_type.as_deref(),
                         )
                         .await?,
                         0,
@@ -385,6 +424,9 @@ async fn push_backup(state: &State, push: &GDrivePush) -> Result<PushOutcome, an
                 &destination_folder,
                 total,
                 server.uuid,
+                &staged.sha256,
+                kind,
+                database_type.as_deref(),
             )
             .await?,
             0,
@@ -396,6 +438,8 @@ async fn push_backup(state: &State, push: &GDrivePush) -> Result<PushOutcome, an
         .context("opening the staged archive")?;
     file.seek(std::io::SeekFrom::Start(offset)).await?;
 
+    let max_upload_bytes_per_s: u64 =
+        settings::current(state).await?.max_upload_kib_per_s.max(0) as u64 * 1024;
     let mut stalls = 0u32;
     let mut restarts = 0u32;
     let mut token_refreshes = 0u32;
@@ -414,7 +458,18 @@ async fn push_backup(state: &State, push: &GDrivePush) -> Result<PushOutcome, an
             .await
             .context("reading the staged archive")?;
 
-        match put_chunk(&client, &session_uri, &access_token, &buffer, offset, total).await? {
+        let chunk_started = std::time::Instant::now();
+        let chunk_result =
+            put_chunk(&client, &session_uri, &access_token, &buffer, offset, total).await?;
+        if max_upload_bytes_per_s > 0 {
+            let minimum = Duration::from_secs_f64(
+                buffer.len() as f64 / max_upload_bytes_per_s as f64,
+            );
+            if let Some(remaining) = minimum.checked_sub(chunk_started.elapsed()) {
+                tokio::time::sleep(remaining).await;
+            }
+        }
+        match chunk_result {
             Chunk::Complete(file) => {
                 // Not marked here: `push_backup` uploads and reports, `tick` records.
                 // One place owns writing the outcome, so the cancelled-row case is
@@ -476,6 +531,9 @@ async fn push_backup(state: &State, push: &GDrivePush) -> Result<PushOutcome, an
                     &destination_folder,
                     total,
                     server.uuid,
+                    &staged.sha256,
+                    kind,
+                    database_type.as_deref(),
                 )
                 .await
                 .context("re-opening the resumable session after google invalidated it")?;
@@ -678,6 +736,9 @@ async fn open_session(
     folder_id: &str,
     total: u64,
     server_uuid: uuid::Uuid,
+    sha256: &str,
+    kind: &str,
+    database_type: Option<&str>,
 ) -> Result<String, anyhow::Error> {
     let uri = google::start_resumable_upload(
         client,
@@ -688,6 +749,9 @@ async fn open_session(
         total,
         &server_uuid.to_string(),
         &push.backup_uuid.to_string(),
+        sha256,
+        kind,
+        database_type,
     )
     .await?;
 
@@ -775,16 +839,44 @@ async fn starts_with_gzip(path: &PathBuf) -> Result<bool, anyhow::Error> {
 /// which is what lets a retry after a failed upload skip straight to uploading. A staged
 /// file that is not gzip (a stale page from an earlier broken download URL) is deleted
 /// rather than reused: re-uploading known-bad bytes is exactly the bug this checks for.
+#[derive(Debug, Clone, PartialEq)]
+struct Staged {
+    total: u64,
+    sha256: String,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+async fn sha256_file(path: &PathBuf) -> Result<String, anyhow::Error> {
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 1024 * 1024];
+    loop {
+        let read = file.read(&mut buffer).await?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
 async fn stage(
     source_url: &str,
     final_path: &PathBuf,
     part_path: &PathBuf,
-) -> Result<u64, anyhow::Error> {
+) -> Result<Staged, anyhow::Error> {
     if let Ok(metadata) = tokio::fs::metadata(final_path).await
         && metadata.len() >= 2
         && starts_with_gzip(final_path).await?
     {
-        return Ok(metadata.len());
+        let sha256 = sha256_file(final_path).await?;
+        return Ok(Staged {
+            total: metadata.len(),
+            sha256,
+        });
     }
     let _ = tokio::fs::remove_file(final_path).await;
 
@@ -808,6 +900,7 @@ async fn stage(
     let mut magic = [0u8; 2];
     let mut magic_read = 0usize;
     let mut preview: Vec<u8> = Vec::new();
+    let mut hasher = Sha256::new();
 
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.context("reading the backup archive")?;
@@ -821,6 +914,7 @@ async fn stage(
             preview.extend_from_slice(&chunk[..chunk.len().min(PREVIEW_LEN)]);
         }
 
+        hasher.update(&chunk);
         total += chunk.len() as u64;
         file.write_all(&chunk).await?;
     }
@@ -846,7 +940,10 @@ async fn stage(
 
     tokio::fs::rename(part_path, final_path).await?;
 
-    Ok(total)
+    Ok(Staged {
+        total,
+        sha256: hex(&hasher.finalize()),
+    })
 }
 
 /// Deterministic staging paths, so a retry (or a restart) finds the archive again.
@@ -935,21 +1032,19 @@ async fn enforce_retention(
     server_uuid: uuid::Uuid,
     just_uploaded: &str,
 ) -> Result<(), anyhow::Error> {
-    let connection = GDriveConnection::by_user_uuid(&state.database, push.user_uuid).await?;
-    let user_limit = connection.and_then(|c| c.keep_copies);
-    let keep_copies = match user_limit {
-        Some(limit) => limit,
-        None => settings::current(state).await?.keep_copies,
-    };
+    let (limits, max_user_gb) =
+        crate::retention::effective_limits_for(state, push.user_uuid).await?;
 
-    crate::retention::enforce(
+    crate::retention::enforce_with(
         state,
         push.user_uuid,
         server_uuid,
-        keep_copies,
+        limits,
         just_uploaded,
     )
     .await?;
+
+    crate::retention::enforce_user_cap(state, push.user_uuid, max_user_gb, just_uploaded).await?;
 
     Ok(())
 }
@@ -1294,7 +1389,7 @@ mod tests {
         let (final_path, part_path) = test_staging_paths();
 
         let total = stage(&uri, &final_path, &part_path).await.unwrap();
-        assert_eq!(total, ARCHIVE.len() as u64);
+        assert_eq!(total.total, ARCHIVE.len() as u64);
         assert!(final_path.exists(), "the finished stage is the .tar.gz");
         server.abort();
 
