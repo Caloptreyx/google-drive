@@ -51,6 +51,20 @@ mod get {
         /// Id of a folder inside a shared drive to nest the backup folder under;
         /// empty means My Drive. Applies at (re)connect time.
         shared_folder_id: compact_str::CompactString,
+        /// Global default age limit for Drive copies, in days; 0 = unlimited.
+        keep_age_days: i64,
+        /// Global default per-server size budget, in GiB; 0 = unlimited.
+        keep_max_gb: i64,
+        /// Account-wide storage cap per linked user, in GiB; 0 = unlimited.
+        max_user_gb: i64,
+        /// Upload rate limit in KiB/s; 0 = unlimited.
+        max_upload_kib_per_s: i64,
+        /// UTC push window (`HH:MM-HH:MM`); empty = any time.
+        push_window: compact_str::CompactString,
+        /// Verify a Drive archive's SHA-256 before restoring.
+        verify_restore: bool,
+        /// Offer the shared-drive picker (requests drive.readonly on connect).
+        shared_drive_browser: bool,
     }
 
     #[utoipa::path(get, path = "/", responses(
@@ -75,6 +89,13 @@ mod get {
                 push_database_backups: ext.push_database_backups,
                 folder_per_server: ext.folder_per_server,
                 shared_folder_id: ext.shared_folder_id.clone(),
+                keep_age_days: ext.keep_age_days,
+                keep_max_gb: ext.keep_max_gb,
+                max_user_gb: ext.max_user_gb,
+                max_upload_kib_per_s: ext.max_upload_kib_per_s,
+                push_window: ext.push_window.clone(),
+                verify_restore: ext.verify_restore,
+                shared_drive_browser: ext.shared_drive_browser,
             })
             .unwrap_or_default();
 
@@ -97,6 +118,13 @@ mod get {
                 push_database_backups: defaults.push_database_backups,
                 folder_per_server: defaults.folder_per_server,
                 shared_folder_id: defaults.shared_folder_id,
+                keep_age_days: defaults.keep_age_days,
+                keep_max_gb: defaults.keep_max_gb,
+                max_user_gb: defaults.max_user_gb,
+                max_upload_kib_per_s: defaults.max_upload_kib_per_s,
+                push_window: defaults.push_window,
+                verify_restore: defaults.verify_restore,
+                shared_drive_browser: defaults.shared_drive_browser,
             }
         }
     }
@@ -169,6 +197,39 @@ mod put {
         #[garde(length(chars, max = 255))]
         #[schema(max_length = 255)]
         shared_folder_id: compact_str::CompactString,
+
+        /// Global default age limit for Drive copies, in days; 0 = unlimited.
+        #[garde(range(min = 0))]
+        #[schema(minimum = 0)]
+        keep_age_days: i64,
+
+        /// Global default per-server size budget, in GiB; 0 = unlimited.
+        #[garde(range(min = 0))]
+        #[schema(minimum = 0)]
+        keep_max_gb: i64,
+
+        /// Account-wide storage cap per linked user, in GiB; 0 = unlimited.
+        #[garde(range(min = 0))]
+        #[schema(minimum = 0)]
+        max_user_gb: i64,
+
+        /// Upload rate limit in KiB/s; 0 = unlimited.
+        #[garde(range(min = 0))]
+        #[schema(minimum = 0)]
+        max_upload_kib_per_s: i64,
+
+        /// UTC push window (`HH:MM-HH:MM`); empty = any time.
+        #[garde(length(chars, max = 32))]
+        #[schema(max_length = 32)]
+        push_window: compact_str::CompactString,
+
+        /// Verify a Drive archive's SHA-256 before restoring.
+        #[garde(skip)]
+        verify_restore: bool,
+
+        /// Offer the shared-drive picker (requests drive.readonly on connect).
+        #[garde(skip)]
+        shared_drive_browser: bool,
     }
 
     #[derive(ToSchema, serde::Serialize)]
@@ -212,6 +273,13 @@ mod put {
             ext.push_database_backups = data.push_database_backups;
             ext.folder_per_server = data.folder_per_server;
             ext.shared_folder_id = data.shared_folder_id;
+            ext.keep_age_days = data.keep_age_days;
+            ext.keep_max_gb = data.keep_max_gb;
+            ext.max_user_gb = data.max_user_gb;
+            ext.max_upload_kib_per_s = data.max_upload_kib_per_s;
+            ext.push_window = data.push_window;
+            ext.verify_restore = data.verify_restore;
+            ext.shared_drive_browser = data.shared_drive_browser;
             // An empty secret means "unchanged", not "cleared" - there's no way to
             // un-configure from the form, only to fill the secret in.
             if !data.client_secret.is_empty() {
@@ -241,6 +309,11 @@ mod put {
                     "push_database_backups": data.push_database_backups,
                     "folder_per_server": data.folder_per_server,
                     "folder_set": shared_folder_set,
+                    "keep_age_days": data.keep_age_days,
+                    "keep_max_gb": data.keep_max_gb,
+                    "max_user_gb": data.max_user_gb,
+                    "verify_restore": data.verify_restore,
+                    "shared_drive_browser": data.shared_drive_browser,
                 }),
             )
             .await;
