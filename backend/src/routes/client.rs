@@ -184,11 +184,9 @@ mod connect {
         models::user::{GetPermissionManager, GetUser},
         response::{ApiResponse, ApiResponseResult},
     };
-    use axum_extra::extract::cookie::{Cookie, SameSite};
-
     use crate::{
         google,
-        routes::{CALLBACK_PATH, STATE_COOKIE, redirect_uri, state_cache_key},
+        routes::{redirect_uri, state_cache_key, state_cookie_header},
         settings::GDriveSettingsData,
     };
 
@@ -242,18 +240,10 @@ mod connect {
             .set(&state_cache_key(&csrf_state), 10 * 60, &user.uuid)
             .await?;
 
-        let cookie = Cookie::build((STATE_COOKIE, csrf_state.clone()))
-            .http_only(true)
-            .same_site(SameSite::Lax)
-            .secure(secure)
-            .path(CALLBACK_PATH)
-            .max_age(time::Duration::minutes(10))
-            .build();
-
         let url = google::authorize_url(&client_id, &callback, &csrf_state, Some(&user.email));
 
         ApiResponse::new_serialized(Response { url })
-            .with_cookie(cookie)
+            .with_header("Set-Cookie", state_cookie_header(&csrf_state, secure))
             .ok()
     }
 

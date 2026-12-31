@@ -20,8 +20,6 @@ chrono = { workspace = true }
 uuid = { workspace = true }
 indexmap = { workspace = true }
 axum = { workspace = true }
-axum-extra = { workspace = true, features = ["cookie"] }
-time = { workspace = true }
 wings-api = { workspace = true }
 urlencoding = { workspace = true }
 sqlx = { workspace = true }

@@ -103,6 +103,41 @@ pub const STATE_COOKIE: &str = "dev_caloptreyx_gdrive_state";
 /// Path the cookie is scoped to. Must match where the callback route is mounted.
 pub const CALLBACK_PATH: &str = "/api/auth/gdrive";
 
+/// Reads a cookie value from a request's `Cookie` header without depending on a
+/// particular panel cookie crate; works on 1.2.11 and 1.3.0.
+pub fn cookie_value(headers: &axum::http::HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(axum::http::header::COOKIE)?
+        .to_str()
+        .ok()?
+        .split(';')
+        .find_map(|part| {
+            let (key, value) = part.trim().split_once('=')?;
+            (key.trim() == name).then(|| value.trim().to_string())
+        })
+}
+
+/// `Set-Cookie` value carrying the OAuth CSRF state.
+pub fn state_cookie_header(value: &str, secure: bool) -> String {
+    let mut header = format!(
+        "{STATE_COOKIE}={value}; Path={CALLBACK_PATH}; Max-Age=600; HttpOnly; SameSite=Lax"
+    );
+    if secure {
+        header.push_str("; Secure");
+    }
+    header
+}
+
+/// `Set-Cookie` value clearing the OAuth CSRF state.
+pub fn clear_state_cookie_header(secure: bool) -> String {
+    let mut header =
+        format!("{STATE_COOKIE}=; Path={CALLBACK_PATH}; Max-Age=0; HttpOnly; SameSite=Lax");
+    if secure {
+        header.push_str("; Secure");
+    }
+    header
+}
+
 /// Where Google sends the browser back to.
 pub fn redirect_uri(app_url: &str) -> String {
     format!(
