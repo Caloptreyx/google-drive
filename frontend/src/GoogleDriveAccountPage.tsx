@@ -578,7 +578,7 @@ export default function GoogleDriveAccountPage() {
         {connected && (
           <TitleCard title={tExt(`${K}.settings.title`, {})} icon={<FontAwesomeIcon icon={faArrowsRotate} />}>
             <Stack gap='sm'>
-              <div className='max-w-md'>
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing='md'>
                 <NumberInput
                   label={tExt(`${K}.settings.keepCopies`, {})}
                   description={tExt(`${K}.settings.keepCopiesHint`, {})}
@@ -586,8 +586,6 @@ export default function GoogleDriveAccountPage() {
                   value={keepCopies}
                   onChange={(val) => setKeepCopies(typeof val === 'number' ? val : 0)}
                 />
-              </div>
-              <div className='max-w-md'>
                 <NumberInput
                   label={tExt(`${K}.settings.keepAgeDays`, {})}
                   description={tExt(`${K}.settings.keepAgeDaysHint`, {})}
@@ -595,8 +593,6 @@ export default function GoogleDriveAccountPage() {
                   value={keepAgeDays}
                   onChange={(val) => setKeepAgeDays(typeof val === 'number' ? val : 0)}
                 />
-              </div>
-              <div className='max-w-md'>
                 <NumberInput
                   label={tExt(`${K}.settings.keepMaxGb`, {})}
                   description={tExt(`${K}.settings.keepMaxGbHint`, {})}
@@ -604,7 +600,7 @@ export default function GoogleDriveAccountPage() {
                   value={keepMaxGb}
                   onChange={(val) => setKeepMaxGb(typeof val === 'number' ? val : 0)}
                 />
-              </div>
+              </SimpleGrid>
               <Group gap='sm'>
                 <Button loading={savingSettings} onClick={doSaveSettings}>
                   {tExt(`${K}.settings.save`, {})}
