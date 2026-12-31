@@ -48,6 +48,16 @@ const translations = defineTranslations({
               'Scan your Google Drive to purge duplicate backup files, remove 0-byte incomplete uploads, and enforce your retention limit right now.',
             savedToast: 'Backup retention limit saved.',
             cleanedToast: 'Cleaned up {count} duplicate or old file(s) in Drive.',
+            keepAgeDays: 'Delete copies older than this many days',
+            keepAgeDaysHint: '0 disables the age limit. Older Drive copies go to the trash after each push.',
+            keepMaxGb: 'Keep at most this much per server (GiB)',
+            keepMaxGbHint: '0 disables the size limit. Newest copies are kept until the budget is reached.',
+          },
+          sharedDrive: {
+            title: 'Backup destination',
+            myDrive: 'My Drive',
+            reconnect: 'Reconnect Google Drive to browse and choose shared drives.',
+            saved: 'Backup destination updated.',
           },
           button: {
             connect: 'Connect Google Drive',
@@ -78,6 +88,14 @@ const translations = defineTranslations({
               title: 'Restore this server from Google Drive?',
               content:
                 'The server is stopped and its files are replaced with this archive. The copy downloads from your Google Drive through the panel while the restore runs, so keep the panel and Drive reachable. Whatever is on the server right now is overwritten.',
+              target: 'Restore onto server',
+              targetHint: 'Pick a different server to clone the archive there. Its files are overwritten.',
+              database: 'Database instance (database backups only)',
+              databaseNone: 'Not a database backup',
+              paths: 'Only restore these paths (optional)',
+              pathsHint: 'One archive path or folder per line or comma. Leave empty to restore the whole archive.',
+              truncate: 'Delete existing files before extracting',
+              startup: 'Apply the backup’s recorded startup settings',
             },
           },
           files: {
@@ -179,7 +197,23 @@ const translations = defineTranslations({
             'Each server gets a subfolder named after it instead of one flat folder. Applies to new uploads; files already in Drive stay where they are.',
           sharedFolderId: 'Shared drive folder ID',
           sharedFolderIdHint:
-            'Optional. Folder ID inside a shared drive to nest the backup folder under (empty = each user’s own My Drive). Applies the next time an account connects - unlink and reconnect to move an existing account. Enumerating shared drives would need a broader OAuth scope, which is why the ID is pasted by hand.',
+            'Optional. Folder ID inside a shared drive to nest the backup folder under (empty = each user’s own My Drive). Applies the next time an account connects - unlink and reconnect to move an existing account.',
+          keepAgeDays: 'Delete Drive copies older than (days)',
+          keepAgeDaysHint: 'Global default; users can override it. 0 = no age limit.',
+          keepMaxGb: 'Keep at most per server (GiB)',
+          keepMaxGbHint: 'Global default; users can override it. 0 = no size limit.',
+          maxUserGb: 'Per-user storage cap (GiB)',
+          maxUserGbHint: 'Across all of a user’s servers, oldest tagged copies are pruned past this total. 0 = no cap.',
+          maxUploadKibPerS: 'Upload rate limit (KiB/s)',
+          maxUploadKibPerSHint: 'Throttles every push to this rate. 0 = unlimited.',
+          pushWindow: 'UTC push window',
+          pushWindowHint:
+            'Optional HH:MM-HH:MM window, e.g. 22:00-06:00. Outside it, queued pushes wait. Empty = any time.',
+          verifyRestore: 'Verify SHA-256 before restoring',
+          verifyRestoreHint: 'Checks each archive against the checksum recorded at upload before handing it to Wings.',
+          sharedDriveBrowser: 'Shared-drive browser',
+          sharedDriveBrowserHint:
+            'Lets users browse and pick shared drives on their account page. Requests the broader drive.readonly scope on the next connect; users must reconnect after enabling.',
           testCredentials: 'Test credentials',
           testHint:
             'Exchanges a throwaway code against Google using the saved credentials - save first, then test. No user account is involved.',

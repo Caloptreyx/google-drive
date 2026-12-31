@@ -1,0 +1,214 @@
+{
+  "items": {},
+  "translations": {
+    "pages": {
+      "account": {
+        "googleDrive": {
+          "title": "Google Drive",
+          "subtitle": "Verknüpfen Sie Ihr eigenes Google Drive und laden Sie Server-Backups dorthin hoch.",
+          "notConfiguredTitle": "Noch nicht konfiguriert",
+          "notConfigured": "Google Drive ist auf diesem Panel noch nicht eingerichtet. Ein Administrator muss zunächst Google-OAuth-Zugangsdaten in der Erweiterung hinterlegen, bevor Sie ein Konto verknüpfen können.",
+          "connection": {
+            "title": "Verbindung",
+            "status": {
+              "linked": "Verknüpft",
+              "reauth": "Erneute Anmeldung erforderlich"
+            },
+            "reauth": {
+              "title": "Google hat die gespeicherte Verbindung abgelehnt",
+              "content": "Google hat das Refresh-Token dieses Kontos verweigert – es wurde widerrufen, ist abgelaufen oder der Zugriff wurde entzogen – daher sind Uploads pausiert, bis Sie sich erneut verbinden. Wartende Uploads werden danach automatisch fortgesetzt."
+            },
+            "account": "Google-Konto",
+            "folder": "Backup-Ordner",
+            "connectedAt": "Verknüpft am",
+            "lastUsedAt": "Zuletzt verwendet",
+            "never": "Nie",
+            "empty": "Noch kein Konto verknüpft. Verbinden Sie ein Konto, um Backups auf Drive hochzuladen.",
+            "scope": "Gewährter Zugriff"
+          },
+          "stats": {
+            "title": "Speicher & Uploads",
+            "usage": "{used} von {total} belegt",
+            "usageOnly": "{used} belegt",
+            "unavailable": "Die Speichernutzung ist derzeit nicht verfügbar.",
+            "mirrored": "{count} Uploads gespiegelt · {size} gesamt"
+          },
+          "settings": {
+            "title": "Aufbewahrung & Duplikate",
+            "keepCopies": "Neueste Kopien pro Server behalten",
+            "keepCopiesHint": "Maximale Anzahl an Backups, die pro Server in Google Drive behalten werden (0 = alle behalten / unbegrenzt). Ältere Backups werden beim Hochladen neuer Backups automatisch in den Drive-Papierkorb verschoben.",
+            "save": "Aufbewahrungslimit speichern",
+            "cleanDuplicates": "Duplikate & alte Backups bereinigen",
+            "cleanDuplicatesHint": "Durchsucht Ihr Google Drive, um doppelte Backup-Dateien zu entfernen, unvollständige 0-Byte-Uploads zu löschen und Ihr Aufbewahrungslimit sofort anzuwenden.",
+            "savedToast": "Aufbewahrungslimit für Backups gespeichert.",
+            "cleanedToast": "{count} doppelte oder alte Datei(en) in Drive bereinigt.",
+            "keepAgeDays": "Kopien löschen, die älter sind als (Tage)",
+            "keepAgeDaysHint": "0 deaktiviert das Alterslimit. Ältere Drive-Kopien werden nach jedem Upload in den Papierkorb verschoben.",
+            "keepMaxGb": "Maximal pro Server behalten (GiB)",
+            "keepMaxGbHint": "0 deaktiviert das Größenlimit. Die neuesten Kopien werden behalten, bis das Limit erreicht ist."
+          },
+          "sharedDrive": {
+            "title": "Backup-Ziel",
+            "myDrive": "Meine Ablage",
+            "reconnect": "Verbinden Sie Google Drive erneut, um geteilte Ablagen zu durchsuchen und auszuwählen.",
+            "saved": "Backup-Ziel aktualisiert."
+          },
+          "button": {
+            "connect": "Google Drive verbinden",
+            "unlink": "Verknüpfung aufheben",
+            "push": "Zu Drive hochladen",
+            "pushAgain": "Erneut hochladen",
+            "retry": "Wiederholen",
+            "cancel": "Abbrechen",
+            "delete": "Löschen",
+            "restore": "Wiederherstellen",
+            "refresh": "Aktualisieren"
+          },
+          "unlink": {
+            "modal": {
+              "title": "Verknüpfung mit diesem Google-Konto aufheben?",
+              "content": "Bereits auf Drive hochgeladene Backups bleiben dort erhalten. Dieses Panel kann jedoch keine Dateien mehr hochladen oder durchsuchen, bis Sie das Konto erneut verknüpfen."
+            },
+            "toast": "Verknüpfung mit Google-Drive-Konto aufgehoben."
+          },
+          "toast": {
+            "queued": "Backup zum Upload auf Google Drive eingereiht.",
+            "cancelled": "Upload aus der Warteschlange entfernt.",
+            "restored": "Wiederherstellung gestartet – der Server wird gestoppt und das Archiv aus Google Drive übertragen."
+          },
+          "restore": {
+            "modal": {
+              "title": "Diesen Server aus Google Drive wiederherstellen?",
+              "content": "Der Server wird gestoppt und seine Dateien werden durch dieses Archiv ersetzt. Die Kopie wird während der Wiederherstellung über das Panel aus Ihrem Google Drive heruntergeladen – halten Sie daher Panel und Drive erreichbar. Alle derzeit auf dem Server vorhandenen Daten werden überschrieben.",
+              "target": "Auf Server wiederherstellen",
+              "targetHint": "Wählen Sie einen anderen Server aus, um das Archiv dorthin zu klonen. Dessen Dateien werden überschrieben.",
+              "database": "Datenbank-Instanz (nur bei Datenbank-Backups)",
+              "databaseNone": "Kein Datenbank-Backup",
+              "paths": "Nur diese Pfade wiederherstellen (optional)",
+              "pathsHint": "Ein Archivpfad oder Ordner pro Zeile oder kommagetrennt. Leer lassen, um das gesamte Archiv wiederherzustellen.",
+              "truncate": "Vorhandene Dateien vor dem Entpacken löschen",
+              "startup": "Im Backup gespeicherte Starteinstellungen anwenden"
+            }
+          },
+          "files": {
+            "title": "Dateien in Drive",
+            "columns": {
+              "name": "Datei",
+              "size": "Größe",
+              "modified": "Geändert",
+              "open": "Öffnen",
+              "action": "Aktion"
+            },
+            "empty": "Noch keine Dateien in Drive. Laden Sie ein Backup hoch, damit es hier erscheint.",
+            "emptyFolder": "Dieser Ordner ist leer.",
+            "back": "Zurück zum Backup-Ordner",
+            "openFolder": "Ordner öffnen",
+            "noAction": "—",
+            "loadMore": "Mehr laden",
+            "noDate": "—",
+            "delete": {
+              "modal": {
+                "title": "Diese Datei aus Drive löschen?",
+                "content": "Die Kopie in Google Drive wird in den Papierkorb verschoben. Das Backup selbst bleibt im Panel erhalten und kann erneut hochgeladen werden."
+              },
+              "toast": "Datei in den Drive-Papierkorb verschoben."
+            }
+          },
+          "backups": {
+            "title": "Backups",
+            "columns": {
+              "server": "Server",
+              "backup": "Backup",
+              "size": "Größe",
+              "created": "Erstellt",
+              "status": "Drive",
+              "action": "Aktion"
+            },
+            "empty": "Noch keine abgeschlossenen Backups verfügbar. Erstellen Sie zuerst ein Backup auf einem Ihrer Server.",
+            "search": "Server oder Backups suchen"
+          },
+          "pushes": {
+            "title": "Uploads",
+            "columns": {
+              "upload": "Backup",
+              "status": "Status",
+              "progress": "Fortschritt",
+              "requested": "Angefordert",
+              "error": "Fehler",
+              "action": "Aktion"
+            },
+            "empty": "Es wurde noch nichts auf Google Drive hochgeladen.",
+            "deletedBackup": "Gelöschtes Backup",
+            "attempts": "Versuch {attempt}",
+            "noError": "—"
+          },
+          "notPushed": "Nicht hochgeladen",
+          "status": {
+            "pending": "In Warteschlange",
+            "running": "Wird hochgeladen",
+            "completed": "Hochgeladen",
+            "failed": "Fehlgeschlagen"
+          }
+        }
+      },
+      "admin": {
+        "googleDrive": {
+          "title": "Google-Drive-Backups",
+          "description": "Zugangsdaten für den zentralen Google-OAuth-Client, über den Ihre Benutzer ihre eigenen Drive-Konten verknüpfen. Erstellen Sie diese in der Google Cloud Console als Webanwendung und fügen Sie anschließend die unten stehende Weiterleitungs-URI hinzu.",
+          "redirectUri": "Weiterleitungs-URI",
+          "redirectUriHint": "Fügen Sie genau diese URI zum OAuth-Client in der Google Cloud Console hinzu.",
+          "clientId": "Client-ID",
+          "clientIdPlaceholder": "1234567890-abcdefg.apps.googleusercontent.com",
+          "clientSecret": "Client-Secret",
+          "clientSecretPlaceholder": "Leer lassen, um das gespeicherte Secret beizubehalten",
+          "clientSecretStored": "Ein Secret ist bereits gespeichert. Geben Sie nur dann ein neues ein, wenn Sie es rotieren möchten.",
+          "clientSecretMissing": "Noch kein Secret gespeichert – die Erweiterung funktioniert erst, wenn Sie eines speichern.",
+          "folderName": "Name des Backup-Ordners",
+          "folderNameHint": "Der Ordner, der im Drive jedes Benutzers erstellt wird, um dessen Backups zu sammeln.",
+          "autoPush": "Backups automatisch hochladen",
+          "autoPushHint": "Sobald ein Server-Backup abgeschlossen ist, wird es direkt für den Upload in das verknüpfte Drive des Besitzers eingereiht. Benutzer können Backups weiterhin jederzeit manuell hochladen.",
+          "deleteCopy": "Drive-Kopie zusammen mit dem Backup löschen",
+          "deleteCopyHint": "Beim Löschen eines Backups im Panel – einschließlich der automatischen Aufbewahrungsbereinigung – wird auch die Kopie in Google Drive in den Papierkorb verschoben. Deaktivieren Sie dies, um Drive als unabhängiges Archiv zu behalten.",
+          "keepCopies": "Neueste Kopien pro Server behalten",
+          "keepCopiesHint": "Nach jedem Upload verbleiben nur so viele der neuesten Kopien eines Servers in Drive; ältere werden in den Drive-Papierkorb verschoben. 0 behält alle.",
+          "pushInclude": "Nur diese Server hochladen",
+          "pushIncludeHint": "Durch Zeilenumbruch oder Komma getrennte Glob-Muster für Servernamen, z. B. prod-* oder staging?. Leer lassen, um alle Server einzuschließen. Manuelle Uploads ignorieren diese Liste.",
+          "pushExclude": "Diese Server niemals hochladen",
+          "pushExcludeHint": "Gleiche Glob-Syntax; hat Vorrang vor der Einschlussliste. Manuelle Uploads ignorieren auch diese Liste.",
+          "pushDatabaseBackups": "Auch Datenbank-Backups hochladen",
+          "pushDatabaseBackupsHint": "Backups von Datenbank-Instanzen werden zusammen mit Datei-Backups eingereiht, hochgeladen und auf der Kontoseite der Benutzer angezeigt.",
+          "folderPerServer": "Eigener Ordner pro Server",
+          "folderPerServerHint": "Jeder Server erhält einen eigenen Unterordner mit seinem Namen anstelle eines gemeinsamen Ordners. Gilt für neue Uploads; bereits in Drive vorhandene Dateien bleiben an ihrem Platz.",
+          "sharedFolderId": "Ordner-ID einer geteilten Ablage",
+          "sharedFolderIdHint": "Optional. Ordner-ID innerhalb einer geteilten Ablage, unter der der Backup-Ordner angelegt wird (leer = jeweils „Meine Ablage“ des Benutzers). Greift bei der nächsten Kontoverknüpfung – bestehende Konten zum Verschieben trennen und neu verbinden.",
+          "keepAgeDays": "Drive-Kopien löschen, die älter sind als (Tage)",
+          "keepAgeDaysHint": "Globaler Standardwert; Benutzer können ihn überschreiben. 0 = kein Alterslimit.",
+          "keepMaxGb": "Maximal pro Server behalten (GiB)",
+          "keepMaxGbHint": "Globaler Standardwert; Benutzer können ihn überschreiben. 0 = kein Größenlimit.",
+          "maxUserGb": "Speicherlimit pro Benutzer (GiB)",
+          "maxUserGbHint": "Über alle Server eines Benutzers hinweg werden die ältesten markierten Kopien bereinigt, sobald dieser Gesamtwert überschritten wird. 0 = kein Limit.",
+          "maxUploadKibPerS": "Upload-Geschwindigkeitslimit (KiB/s)",
+          "maxUploadKibPerSHint": "Drosselt jeden Upload auf diese Rate. 0 = unbegrenzt.",
+          "pushWindow": "UTC-Upload-Zeitfenster",
+          "pushWindowHint": "Optionales Zeitfenster im Format HH:MM-HH:MM, z. B. 22:00-06:00. Außerhalb davon warten eingereihte Uploads. Leer = jederzeit.",
+          "verifyRestore": "SHA-256 vor der Wiederherstellung prüfen",
+          "verifyRestoreHint": "Prüft jedes Archiv anhand der beim Upload gespeicherten Prüfsumme, bevor es an Wings übergeben wird.",
+          "sharedDriveBrowser": "Auswahl geteilter Ablagen",
+          "sharedDriveBrowserHint": "Ermöglicht Benutzern, auf ihrer Kontoseite geteilte Ablagen zu durchsuchen und auszuwählen. Fordert beim nächsten Verbinden die erweiterte Berechtigung drive.readonly an; nach der Aktivierung müssen sich Benutzer neu verbinden.",
+          "testCredentials": "Zugangsdaten testen",
+          "testHint": "Tauscht mit den gespeicherten Zugangsdaten einen Testcode gegen Google aus – erst speichern, dann testen. Es wird kein Benutzerkonto verwendet.",
+          "testValid": "Google hat die gespeicherten Zugangsdaten akzeptiert – eine echte Verknüpfung würde funktionieren.",
+          "testInvalid": "Google hat die gespeicherten Zugangsdaten abgelehnt.",
+          "support": "Support & Funktionswünsche",
+          "button": {
+            "save": "Speichern"
+          },
+          "toast": {
+            "saved": "Google-Drive-Einstellungen gespeichert.",
+            "configured": "Google Drive ist jetzt konfiguriert."
+          }
+        }
+      }
+    }
+  }
+}

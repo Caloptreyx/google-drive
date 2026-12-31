@@ -1,0 +1,214 @@
+{
+  "items": {},
+  "translations": {
+    "pages": {
+      "account": {
+        "googleDrive": {
+          "title": "Google Drive",
+          "subtitle": "Associe o seu Google Drive e envie cópias de segurança dos servidores para lá.",
+          "notConfiguredTitle": "Ainda não configurado",
+          "notConfigured": "O Google Drive ainda não está configurado neste painel. Um administrador precisa de introduzir as credenciais OAuth da Google na extensão antes de poder associar uma conta.",
+          "connection": {
+            "title": "Ligação",
+            "status": {
+              "linked": "Associada",
+              "reauth": "Necessário voltar a associar"
+            },
+            "reauth": {
+              "title": "A Google rejeitou a ligação guardada",
+              "content": "A Google recusou a autorização de atualização desta conta — foi revogada, expirou ou o acesso foi removido — pelo que os envios estão em pausa até voltar a associar. Os envios em fila retomam automaticamente após a nova associação."
+            },
+            "account": "Conta Google",
+            "folder": "Pasta de cópias de segurança",
+            "connectedAt": "Associada",
+            "lastUsedAt": "Última utilização",
+            "never": "Nunca",
+            "empty": "Ainda nada associado. Associe uma conta para começar a enviar cópias de segurança para o Drive.",
+            "scope": "Acesso concedido"
+          },
+          "stats": {
+            "title": "Armazenamento e envios",
+            "usage": "{used} de {total} utilizados",
+            "usageOnly": "{used} utilizados",
+            "unavailable": "A utilização de armazenamento não está disponível de momento.",
+            "mirrored": "{count} envios replicados · {size} no total"
+          },
+          "settings": {
+            "title": "Retenção de cópias e duplicados",
+            "keepCopies": "Manter as cópias mais recentes por servidor",
+            "keepCopiesHint": "Número máximo de cópias de segurança a manter por servidor no Google Drive (0 = manter todas / ilimitado). As cópias mais antigas são movidas automaticamente para o lixo do Drive quando novas são enviadas.",
+            "save": "Guardar limite de retenção",
+            "cleanDuplicates": "Limpar duplicados e cópias antigas",
+            "cleanDuplicatesHint": "Analise o seu Google Drive para remover ficheiros de cópia de segurança duplicados, eliminar envios incompletos de 0 bytes e aplicar já o limite de retenção.",
+            "savedToast": "Limite de retenção de cópias de segurança guardado.",
+            "cleanedToast": "Limpos {count} ficheiro(s) duplicado(s) ou antigo(s) no Drive.",
+            "keepAgeDays": "Eliminar cópias com mais de este número de dias",
+            "keepAgeDaysHint": "0 desativa o limite de idade. As cópias mais antigas no Drive vão para o lixo após cada envio.",
+            "keepMaxGb": "Manter no máximo por servidor (GiB)",
+            "keepMaxGbHint": "0 desativa o limite de tamanho. As cópias mais recentes são mantidas até atingir o limite."
+          },
+          "sharedDrive": {
+            "title": "Destino das cópias de segurança",
+            "myDrive": "O meu Drive",
+            "reconnect": "Volte a associar o Google Drive para navegar e escolher discos partilhados.",
+            "saved": "Destino das cópias de segurança atualizado."
+          },
+          "button": {
+            "connect": "Associar Google Drive",
+            "unlink": "Desassociar",
+            "push": "Enviar para o Drive",
+            "pushAgain": "Enviar novamente",
+            "retry": "Tentar novamente",
+            "cancel": "Cancelar",
+            "delete": "Eliminar",
+            "restore": "Restaurar",
+            "refresh": "Atualizar"
+          },
+          "unlink": {
+            "modal": {
+              "title": "Desassociar esta conta Google?",
+              "content": "As cópias de segurança já enviadas para o Drive permanecem lá. Este painel deixa de poder enviar ou navegar até voltar a associar."
+            },
+            "toast": "Conta Google Drive desassociada."
+          },
+          "toast": {
+            "queued": "Cópia de segurança colocada em fila para envio para o Google Drive.",
+            "cancelled": "Envio removido da fila.",
+            "restored": "Restauro iniciado — o servidor está a parar e o arquivo será transferido diretamente do Google Drive."
+          },
+          "restore": {
+            "modal": {
+              "title": "Restaurar este servidor a partir do Google Drive?",
+              "content": "O servidor é parado e os seus ficheiros são substituídos por este arquivo. A cópia é transferida do seu Google Drive através do painel enquanto o restauro decorre, pelo que deve manter o painel e o Drive acessíveis. Tudo o que está atualmente no servidor será substituído.",
+              "target": "Restaurar no servidor",
+              "targetHint": "Escolha outro servidor para clonar o arquivo para lá. Os respetivos ficheiros serão substituídos.",
+              "database": "Instância de base de dados (apenas cópias de base de dados)",
+              "databaseNone": "Não é uma cópia de base de dados",
+              "paths": "Restaurar apenas estes caminhos (opcional)",
+              "pathsHint": "Um caminho ou pasta do arquivo por linha ou separado por vírgula. Deixe vazio para restaurar todo o arquivo.",
+              "truncate": "Eliminar ficheiros existentes antes de extrair",
+              "startup": "Aplicar as definições de arranque registadas na cópia de segurança"
+            }
+          },
+          "files": {
+            "title": "Ficheiros no Drive",
+            "columns": {
+              "name": "Ficheiro",
+              "size": "Tamanho",
+              "modified": "Modificado",
+              "open": "Abrir",
+              "action": "Ação"
+            },
+            "empty": "Ainda não há nada no Drive. Envie uma cópia de segurança e aparecerá aqui.",
+            "emptyFolder": "Esta pasta está vazia.",
+            "back": "Voltar à pasta de cópias de segurança",
+            "openFolder": "Abrir pasta",
+            "noAction": "—",
+            "loadMore": "Carregar mais",
+            "noDate": "—",
+            "delete": {
+              "modal": {
+                "title": "Eliminar este ficheiro do Drive?",
+                "content": "A cópia no Google Drive é enviada para o lixo. A cópia de segurança em si permanece no painel e pode ser enviada novamente."
+              },
+              "toast": "Ficheiro movido para o lixo do Drive."
+            }
+          },
+          "backups": {
+            "title": "Cópias de segurança",
+            "columns": {
+              "server": "Servidor",
+              "backup": "Cópia de segurança",
+              "size": "Tamanho",
+              "created": "Criada",
+              "status": "Drive",
+              "action": "Ação"
+            },
+            "empty": "Ainda não existem cópias de segurança concluídas disponíveis. Crie primeiro uma cópia de segurança num dos seus servidores.",
+            "search": "Pesquisar servidores ou cópias de segurança"
+          },
+          "pushes": {
+            "title": "Envios",
+            "columns": {
+              "upload": "Cópia de segurança",
+              "status": "Estado",
+              "progress": "Progresso",
+              "requested": "Pedido",
+              "error": "Erro",
+              "action": "Ação"
+            },
+            "empty": "Ainda nada foi enviado para o Google Drive.",
+            "deletedBackup": "Cópia de segurança eliminada",
+            "attempts": "Tentativa {attempt}",
+            "noError": "—"
+          },
+          "notPushed": "Não enviada",
+          "status": {
+            "pending": "Em fila",
+            "running": "A enviar",
+            "completed": "Enviada",
+            "failed": "Falhou"
+          }
+        }
+      },
+      "admin": {
+        "googleDrive": {
+          "title": "Cópias de segurança no Google Drive",
+          "description": "Credenciais para o cliente OAuth da Google único com o qual os utilizadores associam as suas contas Drive. Crie-as na consola Google Cloud como uma aplicação Web e cole abaixo o URI de redirecionamento.",
+          "redirectUri": "URI de redirecionamento",
+          "redirectUriHint": "Adicione este URI exato ao cliente OAuth na consola Google Cloud.",
+          "clientId": "ID do cliente",
+          "clientIdPlaceholder": "1234567890-abcdefg.apps.googleusercontent.com",
+          "clientSecret": "Segredo do cliente",
+          "clientSecretPlaceholder": "Deixe em branco para manter o segredo guardado",
+          "clientSecretStored": "Já existe um segredo guardado. Introduza um novo apenas para o substituir.",
+          "clientSecretMissing": "Ainda não existe segredo guardado — a extensão não pode funcionar até guardar um.",
+          "folderName": "Nome da pasta de cópias de segurança",
+          "folderNameHint": "A pasta criada no Drive de cada utilizador para reunir as respetivas cópias de segurança.",
+          "autoPush": "Enviar cópias de segurança automaticamente",
+          "autoPushHint": "Quando uma cópia de segurança de um servidor termina, coloca-a diretamente em fila para o Drive associado do proprietário. Os utilizadores podem sempre enviar manualmente.",
+          "deleteCopy": "Eliminar a cópia no Drive com a cópia de segurança",
+          "deleteCopyHint": "Eliminar uma cópia de segurança no painel — incluindo limpeza por retenção — também move a respetiva cópia no Google Drive para o lixo. Desative isto para manter o Drive como um arquivo fora do alcance do painel.",
+          "keepCopies": "Manter as cópias mais recentes por servidor",
+          "keepCopiesHint": "Após cada envio, apenas este número das cópias mais recentes de um servidor permanece no Drive; as mais antigas vão para o lixo do Drive. 0 mantém todas.",
+          "pushInclude": "Enviar apenas estes servidores",
+          "pushIncludeHint": "Padrões glob separados por nova linha ou vírgula sobre o nome do servidor, ex.: prod-* ou staging?. Deixe vazio para incluir todos os servidores. Os envios manuais ignoram esta lista.",
+          "pushExclude": "Nunca enviar estes servidores",
+          "pushExcludeHint": "A mesma sintaxe glob, com prioridade sobre a lista de inclusão. Os envios manuais também ignoram esta lista.",
+          "pushDatabaseBackups": "Enviar também cópias de bases de dados",
+          "pushDatabaseBackupsHint": "As cópias de instâncias de base de dados entram em fila e são enviadas juntamente com as cópias de ficheiros, aparecendo na lista de envio das páginas de conta dos utilizadores.",
+          "folderPerServer": "Uma pasta por servidor",
+          "folderPerServerHint": "Cada servidor recebe uma subpasta com o seu nome em vez de uma única pasta plana. Aplica-se a novos envios; os ficheiros já existentes no Drive permanecem onde estão.",
+          "sharedFolderId": "ID da pasta do disco partilhado",
+          "sharedFolderIdHint": "Opcional. ID de pasta dentro de um disco partilhado onde alojar a pasta de cópias de segurança (vazio = O meu Drive de cada utilizador). Aplica-se na próxima associação — desassocie e volte a associar para mover uma conta existente.",
+          "keepAgeDays": "Eliminar cópias no Drive com mais de (dias)",
+          "keepAgeDaysHint": "Predefinição global; os utilizadores podem substituir. 0 = sem limite de idade.",
+          "keepMaxGb": "Manter no máximo por servidor (GiB)",
+          "keepMaxGbHint": "Predefinição global; os utilizadores podem substituir. 0 = sem limite de tamanho.",
+          "maxUserGb": "Limite de armazenamento por utilizador (GiB)",
+          "maxUserGbHint": "Em todos os servidores de um utilizador, as cópias etiquetadas mais antigas são removidas ao ultrapassar este total. 0 = sem limite.",
+          "maxUploadKibPerS": "Limite de velocidade de envio (KiB/s)",
+          "maxUploadKibPerSHint": "Limita cada envio a esta velocidade. 0 = ilimitado.",
+          "pushWindow": "Janela de envio UTC",
+          "pushWindowHint": "Janela opcional HH:MM-HH:MM, ex.: 22:00-06:00. Fora dela, os envios em fila aguardam. Vazio = a qualquer hora.",
+          "verifyRestore": "Verificar SHA-256 antes de restaurar",
+          "verifyRestoreHint": "Verifica cada arquivo face à soma de verificação registada no envio antes de o entregar ao Wings.",
+          "sharedDriveBrowser": "Explorador de discos partilhados",
+          "sharedDriveBrowserHint": "Permite aos utilizadores navegar e escolher discos partilhados na página de conta. Solicita o âmbito mais amplo drive.readonly na próxima associação; os utilizadores têm de voltar a associar após ativar.",
+          "testCredentials": "Testar credenciais",
+          "testHint": "Troca um código descartável com a Google usando as credenciais guardadas — guarde primeiro e teste depois. Nenhuma conta de utilizador é envolvida.",
+          "testValid": "A Google aceitou as credenciais guardadas — uma associação real funcionaria.",
+          "testInvalid": "A Google rejeitou as credenciais guardadas.",
+          "support": "Suporte e pedidos de funcionalidades",
+          "button": {
+            "save": "Guardar"
+          },
+          "toast": {
+            "saved": "Definições do Google Drive guardadas.",
+            "configured": "O Google Drive está agora configurado."
+          }
+        }
+      }
+    }
+  }
+}

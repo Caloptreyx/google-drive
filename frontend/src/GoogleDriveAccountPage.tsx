@@ -9,12 +9,15 @@ import {
   faLink,
   faRotateLeft,
   faTrash,
+  faUpload,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Group, SimpleGrid, Stack } from '@mantine/core';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { httpErrorToHuman } from '@/api/axios.ts';
+import getDatabaseInstances from '@/api/server/databases/instances/getDatabaseInstances.ts';
+import getServers from '@/api/server/getServers.ts';
 import Button from '@/elements/buttons/Button.tsx';
 import AccountContentContainer from '@/elements/containers/AccountContentContainer.tsx';
 import Badge from '@/elements/data-display/Badge.tsx';
@@ -23,6 +26,7 @@ import TitleCard from '@/elements/data-display/TitleCard.tsx';
 import Alert from '@/elements/feedback/Alert.tsx';
 import Progress from '@/elements/feedback/Progress.tsx';
 import NumberInput from '@/elements/input/NumberInput.tsx';
+import TextArea from '@/elements/input/TextArea.tsx';
 import TextInput from '@/elements/input/TextInput.tsx';
 import ConfirmationModal from '@/elements/modals/ConfirmationModal.tsx';
 import FormattedTimestamp from '@/elements/time/FormattedTimestamp.tsx';
@@ -41,10 +45,12 @@ import {
   listBackups,
   listFiles,
   listPushes,
+  listSharedDrives,
   pushBackup,
   restoreFromDrive,
   saveUserSettings,
   unlink,
+  useSharedDrive,
 } from './api.ts';
 import {
   GDRIVE_BACKUPS_KEY,
@@ -102,9 +108,19 @@ export default function GoogleDriveAccountPage() {
   const [openFolder, setOpenFolder] = useState<{ id: string; name: string } | null>(null);
 
   const [keepCopies, setKeepCopies] = useState<number>(0);
+  const [keepAgeDays, setKeepAgeDays] = useState<number>(0);
+  const [keepMaxGb, setKeepMaxGb] = useState<number>(0);
   const [keepCopiesInitialized, setKeepCopiesInitialized] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [cleaningDuplicates, setCleaningDuplicates] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState('');
+  const [restorePaths, setRestorePaths] = useState('');
+  const [restoreDatabaseInstance, setRestoreDatabaseInstance] = useState('');
+  const [restoreTruncate, setRestoreTruncate] = useState(false);
+  const [restoreStartup, setRestoreStartup] = useState(false);
+  const [restoreTargets, setRestoreTargets] = useState<{ uuid: string; name: string }[]>([]);
+  const [restoreDatabases, setRestoreDatabases] = useState<{ uuid: string; name: string; type: string }[]>([]);
+  const [switchingDrive, setSwitchingDrive] = useState<string | null>(null);
 
   const status = useQuery({
     queryKey: GDRIVE_STATUS_KEY,
@@ -122,6 +138,12 @@ export default function GoogleDriveAccountPage() {
   const connection = status.data?.connection;
   const configured = status.data?.configured ?? false;
   const connected = !!connection;
+
+  const sharedDrives = useQuery({
+    queryKey: ['gdrive', 'shared-drives'],
+    queryFn: listSharedDrives,
+    enabled: connected && !!status.data?.sharedDriveBrowser,
+  });
 
   // Both tables page server-side. `modifyParams` is off for each of them: this page
   // holds three lists, and a single `page`/`search` pair in the URL would be shared
@@ -227,7 +249,19 @@ export default function GoogleDriveAccountPage() {
     const pending = restoring;
     if (!pending) return;
 
-    return restoreFromDrive(pending).then(() => {
+    const paths = restorePaths
+      .split(/[\n,]+/)
+      .map((path) => path.trim())
+      .filter(Boolean);
+
+    return restoreFromDrive({
+      ...pending,
+      serverUuid: restoreTarget || pending.serverUuid,
+      truncateDirectory: restoreTruncate,
+      restoreStartup: restoreStartup,
+      databaseInstanceUuid: restoreDatabaseInstance || undefined,
+      paths: paths.length > 0 ? paths : undefined,
+    }).then(() => {
       setRestoring(null);
       addToast(tExt(`${K}.toast.restored`, {}), 'success');
       queryClient.invalidateQueries({ queryKey: GDRIVE_BACKUPS_KEY });
@@ -260,14 +294,59 @@ export default function GoogleDriveAccountPage() {
   useEffect(() => {
     if (connection && !keepCopiesInitialized) {
       setKeepCopies(connection.keepCopies ?? 0);
+      setKeepAgeDays(connection.keepAgeDays ?? 0);
+      setKeepMaxGb(connection.keepMaxGb ?? 0);
       setKeepCopiesInitialized(true);
     }
   }, [connection, keepCopiesInitialized]);
 
+  // Open restore modal: default the target to the backup's server, load the user's
+  // other servers as possible clone targets, and reset the optional selectors.
+  useEffect(() => {
+    if (!restoring) return;
+    setRestoreTarget(restoring.serverUuid);
+    setRestorePaths('');
+    setRestoreDatabaseInstance('');
+    setRestoreTruncate(false);
+    setRestoreStartup(false);
+    setRestoreDatabases([]);
+    getServers(1)
+      .then((page) => setRestoreTargets(page.data.map((server) => ({ uuid: server.uuid, name: server.name }))))
+      .catch(() => setRestoreTargets([]));
+  }, [restoring]);
+
+  useEffect(() => {
+    if (!restoring || !restoreTarget) return;
+    getDatabaseInstances(restoreTarget, 1)
+      .then((page) =>
+        setRestoreDatabases(
+          page.data.map((instance) => ({ uuid: instance.uuid, name: instance.name, type: instance.type })),
+        ),
+      )
+      .catch(() => setRestoreDatabases([]));
+  }, [restoring, restoreTarget]);
+
+  const doUseSharedDrive = async (driveId: string | null) => {
+    setSwitchingDrive(driveId ?? 'my-drive');
+    try {
+      await useSharedDrive(driveId);
+      addToast(tExt(`${K}.sharedDrive.saved`, {}), 'success');
+      await queryClient.invalidateQueries({ queryKey: GDRIVE_STATUS_KEY });
+      await queryClient.invalidateQueries({ queryKey: GDRIVE_FILES_KEY });
+      await queryClient.invalidateQueries({ queryKey: GDRIVE_BACKUPS_KEY });
+      await queryClient.invalidateQueries({ queryKey: GDRIVE_PUSHES_KEY });
+      await sharedDrives.refetch();
+    } catch (error) {
+      addToast(httpErrorToHuman(error), 'error');
+    } finally {
+      setSwitchingDrive(null);
+    }
+  };
+
   const doSaveSettings = async () => {
     setSavingSettings(true);
     try {
-      await saveUserSettings({ keepCopies });
+      await saveUserSettings({ keepCopies, keepAgeDays, keepMaxGb });
       addToast(tExt(`${K}.settings.savedToast`, {}), 'success');
       await queryClient.invalidateQueries({ queryKey: GDRIVE_STATUS_KEY });
     } catch (error) {
@@ -412,6 +491,49 @@ export default function GoogleDriveAccountPage() {
                 <div className='text-xs text-(--mantine-color-dimmed)'>{tExt(`${K}.connection.scope`, {})}</div>
                 <div className='break-all font-mono text-xs'>{connection.scope}</div>
               </div>
+
+              {status.data?.sharedDriveBrowser && (
+                <div className='mt-3 border-t border-(--mantine-color-default-border) pt-3'>
+                  <div className='text-xs text-(--mantine-color-dimmed)'>{tExt(`${K}.sharedDrive.title`, {})}</div>
+                  {sharedDrives.data?.scopeGranted ? (
+                    <Group gap='xs' mt='xs'>
+                      <Button
+                        size='xs'
+                        variant='default'
+                        loading={switchingDrive === 'my-drive'}
+                        onClick={() => void doUseSharedDrive(null)}
+                      >
+                        {tExt(`${K}.sharedDrive.myDrive`, {})}
+                      </Button>
+                      {sharedDrives.data.drives.map((drive) => (
+                        <Button
+                          key={drive.id}
+                          size='xs'
+                          variant='default'
+                          loading={switchingDrive === drive.id}
+                          onClick={() => void doUseSharedDrive(drive.id)}
+                        >
+                          {drive.name}
+                        </Button>
+                      ))}
+                    </Group>
+                  ) : (
+                    <div className='mt-1'>
+                      <p className='text-sm text-(--mantine-color-dimmed)'>{tExt(`${K}.sharedDrive.reconnect`, {})}</p>
+                      <Button
+                        className='mt-2'
+                        size='xs'
+                        leftSection={<FontAwesomeIcon icon={faLink} />}
+                        disabled={!configured}
+                        loading={connecting}
+                        onClick={doConnect}
+                      >
+                        {tExt(`${K}.button.connect`, {})}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           ) : (
             <p className='text-sm text-(--mantine-color-dimmed)'>{tExt(`${K}.connection.empty`, {})}</p>
@@ -457,7 +579,7 @@ export default function GoogleDriveAccountPage() {
         {connected && (
           <TitleCard title={tExt(`${K}.settings.title`, {})} icon={<FontAwesomeIcon icon={faArrowsRotate} />}>
             <Stack gap='sm'>
-              <div className='max-w-md'>
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing='md'>
                 <NumberInput
                   label={tExt(`${K}.settings.keepCopies`, {})}
                   description={tExt(`${K}.settings.keepCopiesHint`, {})}
@@ -465,7 +587,21 @@ export default function GoogleDriveAccountPage() {
                   value={keepCopies}
                   onChange={(val) => setKeepCopies(typeof val === 'number' ? val : 0)}
                 />
-              </div>
+                <NumberInput
+                  label={tExt(`${K}.settings.keepAgeDays`, {})}
+                  description={tExt(`${K}.settings.keepAgeDaysHint`, {})}
+                  min={0}
+                  value={keepAgeDays}
+                  onChange={(val) => setKeepAgeDays(typeof val === 'number' ? val : 0)}
+                />
+                <NumberInput
+                  label={tExt(`${K}.settings.keepMaxGb`, {})}
+                  description={tExt(`${K}.settings.keepMaxGbHint`, {})}
+                  min={0}
+                  value={keepMaxGb}
+                  onChange={(val) => setKeepMaxGb(typeof val === 'number' ? val : 0)}
+                />
+              </SimpleGrid>
               <Group gap='sm'>
                 <Button loading={savingSettings} onClick={doSaveSettings}>
                   {tExt(`${K}.settings.save`, {})}
@@ -498,6 +634,70 @@ export default function GoogleDriveAccountPage() {
           onConfirmed={doRestore}
         >
           <p className='text-sm'>{tExt(`${K}.restore.modal.content`, {})}</p>
+
+          <div className='mt-3 space-y-3'>
+            <div>
+              <label className='text-xs text-(--mantine-color-dimmed)'>{tExt(`${K}.restore.modal.target`, {})}</label>
+              <select
+                className='mt-1 w-full rounded border border-(--mantine-color-default-border) bg-(--mantine-color-body) p-2 text-sm'
+                value={restoreTarget}
+                onChange={(event) => setRestoreTarget(event.target.value)}
+              >
+                {restoreTargets.length === 0 && <option value={restoreTarget}>{restoreTarget}</option>}
+                {restoreTargets.map((server) => (
+                  <option key={server.uuid} value={server.uuid}>
+                    {server.name}
+                  </option>
+                ))}
+              </select>
+              <p className='mt-1 text-xs text-(--mantine-color-dimmed)'>{tExt(`${K}.restore.modal.targetHint`, {})}</p>
+            </div>
+
+            {restoreDatabases.length > 0 && (
+              <div>
+                <label className='text-xs text-(--mantine-color-dimmed)'>
+                  {tExt(`${K}.restore.modal.database`, {})}
+                </label>
+                <select
+                  className='mt-1 w-full rounded border border-(--mantine-color-default-border) bg-(--mantine-color-body) p-2 text-sm'
+                  value={restoreDatabaseInstance}
+                  onChange={(event) => setRestoreDatabaseInstance(event.target.value)}
+                >
+                  <option value=''>{tExt(`${K}.restore.modal.databaseNone`, {})}</option>
+                  {restoreDatabases.map((instance) => (
+                    <option key={instance.uuid} value={instance.uuid}>
+                      {instance.name} ({instance.type})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <TextArea
+              label={tExt(`${K}.restore.modal.paths`, {})}
+              description={tExt(`${K}.restore.modal.pathsHint`, {})}
+              rows={2}
+              value={restorePaths}
+              onChange={(event) => setRestorePaths(event.currentTarget.value)}
+            />
+
+            <label className='flex items-center gap-2 text-sm'>
+              <input
+                type='checkbox'
+                checked={restoreTruncate}
+                onChange={(event) => setRestoreTruncate(event.target.checked)}
+              />
+              {tExt(`${K}.restore.modal.truncate`, {})}
+            </label>
+            <label className='flex items-center gap-2 text-sm'>
+              <input
+                type='checkbox'
+                checked={restoreStartup}
+                onChange={(event) => setRestoreStartup(event.target.checked)}
+              />
+              {tExt(`${K}.restore.modal.startup`, {})}
+            </label>
+          </div>
         </ConfirmationModal>
 
         <TitleCard
@@ -712,7 +912,7 @@ export default function GoogleDriveAccountPage() {
           </Table>
         </TitleCard>
 
-        <TitleCard title={tExt(`${K}.pushes.title`, {})}>
+        <TitleCard title={tExt(`${K}.pushes.title`, {})} icon={<FontAwesomeIcon icon={faUpload} />}>
           <Table
             columns={[
               tExt(`${K}.pushes.columns.upload`, {}),

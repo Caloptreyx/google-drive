@@ -53,6 +53,13 @@ export default function ConfigurationPage() {
       pushDatabaseBackups: true,
       folderPerServer: true,
       sharedFolderId: '',
+      keepAgeDays: 0,
+      keepMaxGb: 0,
+      maxUserGb: 0,
+      maxUploadKibPerS: 0,
+      pushWindow: '',
+      verifyRestore: true,
+      sharedDriveBrowser: false,
     },
     validateInputOnBlur: true,
     validate: zod4Resolver(gdriveConfigSchema),
@@ -79,6 +86,13 @@ export default function ConfigurationPage() {
       pushDatabaseBackups: settings.pushDatabaseBackups,
       folderPerServer: settings.folderPerServer,
       sharedFolderId: settings.sharedFolderId,
+      keepAgeDays: settings.keepAgeDays,
+      keepMaxGb: settings.keepMaxGb,
+      maxUserGb: settings.maxUserGb,
+      maxUploadKibPerS: settings.maxUploadKibPerS,
+      pushWindow: settings.pushWindow,
+      verifyRestore: settings.verifyRestore,
+      sharedDriveBrowser: settings.sharedDriveBrowser,
     });
   };
 
@@ -214,6 +228,57 @@ export default function ConfigurationPage() {
               description={tExt(`${K}.sharedFolderIdHint`, {})}
               placeholder='1a2B3c4D5e6F7g8H9i0J'
               {...form.getInputProps('sharedFolderId')}
+            />
+
+            <NumberInput
+              label={tExt(`${K}.keepAgeDays`, {})}
+              description={tExt(`${K}.keepAgeDaysHint`, {})}
+              min={0}
+              max={100000}
+              {...form.getInputProps('keepAgeDays')}
+            />
+
+            <NumberInput
+              label={tExt(`${K}.keepMaxGb`, {})}
+              description={tExt(`${K}.keepMaxGbHint`, {})}
+              min={0}
+              max={100000}
+              {...form.getInputProps('keepMaxGb')}
+            />
+
+            <NumberInput
+              label={tExt(`${K}.maxUserGb`, {})}
+              description={tExt(`${K}.maxUserGbHint`, {})}
+              min={0}
+              max={100000}
+              {...form.getInputProps('maxUserGb')}
+            />
+
+            <NumberInput
+              label={tExt(`${K}.maxUploadKibPerS`, {})}
+              description={tExt(`${K}.maxUploadKibPerSHint`, {})}
+              min={0}
+              max={100000000}
+              {...form.getInputProps('maxUploadKibPerS')}
+            />
+
+            <TextInput
+              label={tExt(`${K}.pushWindow`, {})}
+              description={tExt(`${K}.pushWindowHint`, {})}
+              placeholder='22:00-06:00'
+              {...form.getInputProps('pushWindow')}
+            />
+
+            <Switch
+              label={tExt(`${K}.verifyRestore`, {})}
+              description={tExt(`${K}.verifyRestoreHint`, {})}
+              {...form.getInputProps('verifyRestore', { type: 'checkbox' })}
+            />
+
+            <Switch
+              label={tExt(`${K}.sharedDriveBrowser`, {})}
+              description={tExt(`${K}.sharedDriveBrowserHint`, {})}
+              {...form.getInputProps('sharedDriveBrowser', { type: 'checkbox' })}
             />
           </Stack>
 

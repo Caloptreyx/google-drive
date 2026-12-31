@@ -72,6 +72,24 @@ pub fn require_server_available(
     }
 }
 
+/// The node a server lives on. Panel 1.3+ inlines it on `Server::node`; older panels
+/// keep a `Fetchable` and resolve it through the database. Centralised so the two
+/// branches stay together and the deprecated 1.3 accessor is never called.
+pub async fn server_node(
+    state: &shared::State,
+    server: &Server,
+) -> Result<shared::models::node::Node, anyhow::Error> {
+    #[cfg(panel_1_3_plus)]
+    {
+        let _ = state;
+        Ok(server.node.as_ref().clone())
+    }
+    #[cfg(not(panel_1_3_plus))]
+    {
+        server.node.fetch_cached(&state.database).await
+    }
+}
+
 /// Core's decision, minus the types that need a database to build.
 fn unavailable_refusal(
     reason: Option<&'static str>,
