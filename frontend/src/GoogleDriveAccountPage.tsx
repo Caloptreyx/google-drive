@@ -9,6 +9,7 @@ import {
   faLink,
   faRotateLeft,
   faTrash,
+  faUpload,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Group, SimpleGrid, Stack } from '@mantine/core';
@@ -903,7 +904,7 @@ export default function GoogleDriveAccountPage() {
           </Table>
         </TitleCard>
 
-        <TitleCard title={tExt(`${K}.pushes.title`, {})}>
+        <TitleCard title={tExt(`${K}.pushes.title`, {})} icon={<FontAwesomeIcon icon={faUpload} />}>
           <Table
             columns={[
               tExt(`${K}.pushes.columns.upload`, {}),
