@@ -272,16 +272,25 @@ async fn push_backup(state: &State, push: &GDrivePush) -> Result<PushOutcome, an
         .await?;
     let node = backup.node.fetch_cached(&state.database).await?;
 
-    let source_url = backup
-        .download_url(
-            state,
-            None,
-            Some(server.owner.uuid),
-            None,
-            &node,
-            wings_api::StreamableArchiveFormat::TarGz,
-        )
-        .await?;
+    #[cfg(panel_1_3_plus)]
+    let download = backup.download_url(
+        state,
+        None,
+        Some(server.owner.uuid),
+        None,
+        &node,
+        wings_api::StreamableArchiveFormat::TarGz,
+    );
+    #[cfg(not(panel_1_3_plus))]
+    let download = backup.download_url(
+        state,
+        None,
+        &server.owner,
+        None,
+        &node,
+        wings_api::StreamableArchiveFormat::TarGz,
+    );
+    let source_url = download.await?;
     let source_url = rebase_onto_node(&source_url, &node);
 
     let (final_path, part_path) = staging_paths(push);
